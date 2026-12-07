@@ -4,21 +4,18 @@ import { ClipboardCheck, Settings, Save, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
-
-const MOCK_STUDENTS = [
-  { id: '65001', name: 'ด.ช. สมชาย รักเรียน', number: 1, scores: {} as Record<string, number> },
-  { id: '65002', name: 'ด.ญ. สมหญิง จริงใจ', number: 2, scores: {} as Record<string, number> },
-  { id: '65003', name: 'ด.ช. เก่งกาจ สามารถ', number: 3, scores: {} as Record<string, number> },
-];
+import { useSchoolData } from '@/lib/useSchoolData';
 
 export function TeacherGrading({ user }: { user: User }) {
+  const { users } = useSchoolData();
   const [columns, setColumns] = useState([
     { id: 'midterm', name: 'สอบกลางภาค', maxScore: 20 },
     { id: 'final', name: 'สอบปลายภาค', maxScore: 30 },
     { id: 'work1', name: 'ชิ้นงานที่ 1', maxScore: 10 },
     { id: 'behavior', name: 'จิตพิสัย', maxScore: 10 },
   ]);
-  const [students, setStudents] = useState(MOCK_STUDENTS);
+  const [scores, setScores] = useState<Record<string, Record<string, number>>>({});
+  const students = users.filter(student => student.role === 'student' && student.studentId && (!user.advisoryClass || student.class === user.advisoryClass)).map((student, index) => ({ id: student.studentId!, name: student.name, number: student.studentNumber || String(index + 1), scores: scores[student.id] || {} }));
   const [subject] = useState('ค21101 คณิตศาสตร์ (ม.1/1)');
   const [isConfigMode, setIsConfigMode] = useState(false);
 
@@ -39,12 +36,9 @@ export function TeacherGrading({ user }: { user: User }) {
     if (numVal > maxScore) numVal = maxScore;
     if (numVal < 0) numVal = 0;
 
-    setStudents(students.map(s => {
-      if (s.id === studentId) {
-        return { ...s, scores: { ...s.scores, [colId]: numVal } };
-      }
-      return s;
-    }));
+    const student = users.find(candidate => candidate.studentId === studentId);
+    if (!student) return;
+    setScores(current => ({ ...current, [student.id]: { ...(current[student.id] || {}), [colId]: numVal } }));
   };
 
   const addColumn = () => {
@@ -168,7 +162,7 @@ export function TeacherGrading({ user }: { user: User }) {
           <thead className="text-xs text-slate-700 uppercase bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="px-4 py-4 font-bold w-16 text-center">เลขที่</th>
-              <th className="px-4 py-4 font-bold min-w-[200px]">ชื่อ-นามสกุล</th>
+              <th className="px-4 py-4 font-bold min-w-50">ชื่อ-นามสกุล</th>
               {columns.map((col) => (
                 <th key={col.id} className="px-2 py-4 font-bold text-center w-24">
                   <div className="truncate mb-1">{col.name}</div>

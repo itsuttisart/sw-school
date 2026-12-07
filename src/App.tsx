@@ -51,6 +51,7 @@ import { useOnlineStatus } from '@/lib/useOnlineStatus';
 import { Download } from 'lucide-react';
 import { PinAccess } from '@/components/auth/PinAccess';
 import { clearRememberedUser, getProfiledUser, getSavedPin, getStartupAuth, rememberUser, safeUser, saveUserProfile } from '@/lib/authStore';
+import { saveSchoolUser } from '@/lib/schoolStore';
 
 const IOS_INSTALL_PROMPT_KEY = 'sw-school-ios-install-prompt-shown-at';
 const IOS_INSTALL_PROMPT_INTERVAL = 30 * 24 * 60 * 60 * 1000;
@@ -162,6 +163,7 @@ export default function App() {
   const handleUserUpdate = (updatedUser: User) => {
     const profileUser = safeUser(updatedUser);
     saveUserProfile(profileUser);
+    saveSchoolUser(profileUser);
     if (profileUser.id === user?.id) setUser(profileUser);
     else if (profileUser.id === simulatedUser?.id) setSimulatedUser(profileUser);
   };

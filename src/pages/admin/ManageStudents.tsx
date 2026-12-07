@@ -3,18 +3,23 @@ import { GraduationCap, Search, Filter, Edit, Trash2, Plus, Upload, X, Save, Fil
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
-
-const MOCK_STUDENTS = [
-  { id: 1, studentId: '65001', name: 'เด็กชาย สมศักดิ์ เก่งมาก', class: 'ม.1/1', phone: '081-234-5678', parentName: 'นาย วิชา เก่งมาก' },
-  { id: 2, studentId: '65002', name: 'เด็กหญิง มาลี สวยงาม', class: 'ม.1/1', phone: '089-876-5432', parentName: 'นาง สมศรี สวยงาม' },
-  { id: 3, studentId: '65030', name: 'นาย สมชาย ใจดี', class: 'ม.4/2', phone: '082-333-4444', parentName: 'นาย สมเกียรติ ใจดี' },
-];
+import { useSchoolData } from '@/lib/useSchoolData';
+import { deleteSchoolUser, updateSchoolData } from '@/lib/schoolStore';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.3/1', 'ม.4/1', 'ม.4/2', 'ม.5/1', 'ม.6/1'];
 
 export function AdminManageStudents() {
   const [view, setView] = useState<'list' | 'form' | 'report'>('list');
-  const [students, setStudents] = useState(MOCK_STUDENTS);
+  const { users, masterData } = useSchoolData();
+  const availableClasses = Array.from(new Set([...AVAILABLE_CLASSES.filter(className => className !== 'ทั้งหมด'), ...users.filter(user => user.role === 'student').map(user => user.class).filter((value): value is string => Boolean(value))]));
+  const classFilters = ['ทั้งหมด', ...availableClasses];
+  const students = users.filter(user => user.role === 'student' && user.studentId).map(user => ({
+    ...user,
+    studentId: user.studentId!,
+    class: user.class || 'ไม่ระบุ',
+    phone: user.phone || '-',
+    parentName: users.filter(parent => parent.role === 'parent' && user.parentIds?.includes(parent.id)).map(parent => parent.name).join(', ') || 'ยังไม่ผูก'
+  }));
   const [searchTerm, setSearchTerm] = useState('');
   const [filterClass, setFilterClass] = useState('ทั้งหมด');
   const [editingStudent, setEditingStudent] = useState<any>(null);
@@ -35,8 +40,24 @@ export function AdminManageStudents() {
     setView('form');
   };
 
-  const handleSaveForm = (e: React.FormEvent) => {
+  const handleSaveForm = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const form = e.currentTarget;
+    const studentId = (form.elements.namedItem('studentId') as HTMLInputElement).value.trim();
+    const firstName = (form.elements.namedItem('firstName') as HTMLInputElement).value.trim();
+    const lastName = (form.elements.namedItem('lastName') as HTMLInputElement).value.trim();
+    const className = (form.elements.namedItem('className') as HTMLSelectElement).value;
+    const parentId = (form.elements.namedItem('parentId') as HTMLSelectElement).value;
+    const phone = (form.elements.namedItem('phone') as HTMLInputElement).value.trim();
+    const prefix = (form.elements.namedItem('prefix') as HTMLSelectElement).value;
+    const status = (form.elements.namedItem('studentStatus') as HTMLSelectElement).value;
+    const studentType = (form.elements.namedItem('studentType') as HTMLSelectElement).value;
+    const normalizedId = editingStudent?.id || `student-${studentId}`;
+    const normalizedName = `${prefix === 'กรุณาเลือก' ? '' : `${prefix} `}${firstName} ${lastName}`.trim();
+    if (users.some(user => user.role === 'student' && user.studentId === studentId && user.id !== normalizedId)) {
+      Swal.fire('รหัสนักเรียนซ้ำ', 'รหัสนักเรียนนี้ถูกใช้งานแล้ว', 'warning');
+      return;
+    }
     Swal.fire({
       title: 'บันทึกข้อมูล',
       text: 'ต้องการบันทึกข้อมูลนักเรียนใช่หรือไม่?',
@@ -47,6 +68,16 @@ export function AdminManageStudents() {
       cancelButtonText: 'ยกเลิก'
     }).then((result) => {
       if (result.isConfirmed) {
+        const existing = users.find(user => user.id === normalizedId);
+        const parentIds = parentId ? [parentId] : [];
+        updateSchoolData(current => ({
+          ...current,
+          users: [
+            ...current.users.filter(user => user.id !== normalizedId && user.role !== 'parent'),
+            ...current.users.filter(user => user.role === 'parent').map(parent => ({ ...parent, childrenIds: [...(parent.childrenIds || []).filter(id => id !== normalizedId), ...(parentIds.includes(parent.id) ? [normalizedId] : [])] })),
+            { ...existing, id: normalizedId, role: 'student', name: normalizedName, studentId, class: className, phone, status, studentType, parentIds }
+          ]
+        }));
         Swal.fire('สำเร็จ!', 'บันทึกข้อมูลเรียบร้อยแล้ว', 'success');
         setView('list');
       }
@@ -93,7 +124,7 @@ export function AdminManageStudents() {
     });
   };
 
-  const handleDelete = (id: number) => {
+  const handleDelete = (id: string) => {
     Swal.fire({
       title: 'ลบข้อมูลนักเรียน?',
       text: "การดำเนินการนี้ไม่สามารถย้อนกลับได้",
@@ -103,7 +134,7 @@ export function AdminManageStudents() {
       confirmButtonText: 'ลบข้อมูล'
     }).then((result) => {
       if (result.isConfirmed) {
-        setStudents(students.filter(s => s.id !== id));
+        deleteSchoolUser(String(id));
         Swal.fire('ลบสำเร็จ!', '', 'success');
       }
     });
@@ -167,6 +198,12 @@ export function AdminManageStudents() {
   }
 
   if (view === 'form') {
+    const nameParts = String(editingStudent?.name || '').trim().split(/\s+/);
+    const knownPrefixes = ['ด.ช.', 'ด.ญ.', 'นาย', 'นางสาว', 'นาง'];
+    const currentPrefix = knownPrefixes.includes(nameParts[0]) ? nameParts[0] : 'กรุณาเลือก';
+    const currentFirstName = currentPrefix === 'กรุณาเลือก' ? nameParts[0] || '' : nameParts[1] || '';
+    const currentLastName = currentPrefix === 'กรุณาเลือก' ? nameParts.slice(1).join(' ') : nameParts.slice(2).join(' ');
+    const currentParentId = editingStudent?.parentIds?.[0] || users.find(user => user.role === 'parent' && user.childrenIds?.includes(editingStudent?.id))?.id || '';
     return (
       <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-200">
         <div className="flex justify-between items-center mb-8 pb-4 border-b border-slate-100">
@@ -189,15 +226,23 @@ export function AdminManageStudents() {
               <div className="flex gap-4">
                 <div className="flex-1">
                   <label className="block text-sm font-bold text-slate-700 mb-1">รหัสนักเรียน</label>
-                  <Input defaultValue={editingStudent?.studentId || ""} className="bg-slate-50" />
+                  <Input name="studentId" defaultValue={editingStudent?.studentId || ""} className="bg-slate-50" required />
                 </div>
                 <div className="flex-1">
                   <label className="block text-sm font-bold text-slate-700 mb-1">ประเภทนักเรียน</label>
-                  <select className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                  <select name="studentType" defaultValue={editingStudent?.studentType || 'ไม่ระบุ'} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
                     <option>ไม่ระบุ</option>
                     <option>ปกติ</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">ผู้ปกครอง</label>
+                <select name="parentId" defaultValue={currentParentId} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                  <option value="">ยังไม่ผูกผู้ปกครอง</option>
+                  {users.filter(user => user.role === 'parent').map(parent => <option key={parent.id} value={parent.id}>{parent.name} · {parent.phone || 'ไม่มีเบอร์โทร'}</option>)}
+                </select>
               </div>
 
               <div>
@@ -217,10 +262,9 @@ export function AdminManageStudents() {
               <div className="flex gap-4">
                 <div className="w-1/2">
                   <label className="block text-sm font-bold text-slate-700 mb-1">ระดับ</label>
-                  <select className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
-                    <option>โปรดเลือก</option>
-                    <option>มัธยมศึกษาตอนต้น</option>
-                    <option>มัธยมศึกษาตอนปลาย</option>
+                  <select defaultValue={editingStudent?.class?.startsWith('ม.4') || editingStudent?.class?.startsWith('ม.5') || editingStudent?.class?.startsWith('ม.6') ? 'มัธยมศึกษาตอนปลาย' : 'มัธยมศึกษาตอนต้น'} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                    <option value="มัธยมศึกษาตอนต้น">มัธยมศึกษาตอนต้น</option>
+                    <option value="มัธยมศึกษาตอนปลาย">มัธยมศึกษาตอนปลาย</option>
                   </select>
                 </div>
                 <div className="w-1/2">
@@ -241,8 +285,8 @@ export function AdminManageStudents() {
               <div className="flex gap-4">
                 <div className="w-1/3">
                   <label className="block text-sm font-bold text-slate-700 mb-1">คำนำหน้า</label>
-                  <select className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
-                    <option>กรุณาเลือก</option>
+                  <select name="prefix" defaultValue={currentPrefix} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                    <option value="กรุณาเลือก">กรุณาเลือก</option>
                     <option>ด.ช.</option>
                     <option>ด.ญ.</option>
                     <option>นาย</option>
@@ -251,7 +295,7 @@ export function AdminManageStudents() {
                 </div>
                 <div className="w-2/3">
                   <label className="block text-sm font-bold text-slate-700 mb-1">ชื่อ</label>
-                  <Input defaultValue={editingStudent ? editingStudent.name.split(' ')[1] : ""} className="bg-white" required />
+                  <Input name="firstName" defaultValue={currentFirstName} className="bg-white" required />
                 </div>
               </div>
 
@@ -313,11 +357,8 @@ export function AdminManageStudents() {
 
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">สถานะ</label>
-                <select defaultValue="กำลังศึกษา" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
-                  <option value="กรุณาเลือก">กรุณาเลือก</option>
-                  <option value="กำลังศึกษา">กำลังศึกษา</option>
-                  <option value="จบการศึกษา">จบการศึกษา</option>
-                  <option value="ลาออก">ลาออก</option>
+                  <select name="studentStatus" defaultValue={editingStudent?.status || 'กำลังศึกษา'} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                  {masterData.studentStatuses.filter(item => item.active).map(item => <option key={item.id} value={item.name}>{item.name}</option>)}
                 </select>
               </div>
 
@@ -353,9 +394,9 @@ export function AdminManageStudents() {
               <div className="flex gap-4">
                 <div className="flex-1">
                   <label className="block text-sm font-bold text-slate-700 mb-1">ห้องเรียน</label>
-                  <select defaultValue={editingStudent?.class} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
-                    <option>โปรดเลือก</option>
-                    {AVAILABLE_CLASSES.filter(c=>c!=='ทั้งหมด').map(c => <option key={c} value={c}>{c}</option>)}
+                  <select name="className" defaultValue={editingStudent?.class || 'ม.1/1'} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                        <option>โปรดเลือก</option>
+                          {availableClasses.map(className => <option key={className} value={className}>{className}</option>)}
                   </select>
                 </div>
                 <div className="w-1/3">
@@ -381,7 +422,7 @@ export function AdminManageStudents() {
               <div className="flex gap-4">
                 <div className="flex-1">
                   <label className="block text-sm font-bold text-slate-700 mb-1">นามสกุล</label>
-                  <Input defaultValue={editingStudent ? editingStudent.name.split(' ').slice(2).join(' ') : ""} className="bg-white" required />
+                  <Input name="lastName" defaultValue={currentLastName} className="bg-white" required />
                 </div>
                 <div className="w-1/3">
                   <label className="block text-sm font-bold text-slate-700 mb-1">เป็นบุตรคนที่</label>
@@ -406,7 +447,7 @@ export function AdminManageStudents() {
 
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">เบอร์โทรศัพท์มือถือ</label>
-                <Input defaultValue={editingStudent?.phone || ""} className="bg-white" />
+                <Input name="phone" defaultValue={editingStudent?.phone || ""} className="bg-white" />
               </div>
 
               <div>
@@ -446,10 +487,10 @@ export function AdminManageStudents() {
           </div>
           
           <div className="mt-10 pt-6 border-t border-slate-100 flex justify-center gap-4">
-            <Button type="submit" className="bg-rose-500 hover:bg-rose-600 min-w-[120px] shadow-md">
+            <Button type="submit" className="bg-rose-500 hover:bg-rose-600 min-w-30 shadow-md">
               <Save size={18} className="mr-2" /> บันทึก
             </Button>
-            <Button type="button" variant="outline" onClick={() => setView('list')} className="min-w-[120px] text-slate-600 border-slate-300">
+            <Button type="button" variant="outline" onClick={() => setView('list')} className="min-w-30 text-slate-600 border-slate-300">
               ยกเลิก
             </Button>
           </div>
@@ -492,15 +533,15 @@ export function AdminManageStudents() {
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
-        <div className="flex items-center gap-2 min-w-[200px]">
+        <div className="flex items-center gap-2 min-w-50">
           <Filter className="text-slate-400" size={20} />
           <select 
             className="flex h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700"
             value={filterClass}
             onChange={(e) => setFilterClass(e.target.value)}
           >
-            {AVAILABLE_CLASSES.map(c => (
-              <option key={c} value={c}>{c === 'ทั้งหมด' ? 'ทุกห้องเรียน' : `ห้อง \${c}`}</option>
+            {classFilters.map(c => (
+              <option key={c} value={c}>{c === 'ทั้งหมด' ? 'ทุกห้องเรียน' : `ห้อง ${c}`}</option>
             ))}
           </select>
         </div>

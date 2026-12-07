@@ -1,8 +1,21 @@
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Users, GraduationCap, School, BookOpen, Settings, Briefcase, Bell, UserCheck, QrCode, CheckCircle2, AlertCircle, CalendarDays, XCircle, Clock, LayoutDashboard } from 'lucide-react';
+import { useSchoolData } from '@/lib/useSchoolData';
+import { useAttendanceSnapshot } from '@/lib/attendanceStore';
+import { readLocalData } from '@/lib/localData';
 
 export function AdminDashboard() {
+  const { users } = useSchoolData();
+  const attendance = useAttendanceSnapshot();
+  const students = users.filter(user => user.role === 'student');
+  const parents = users.filter(user => user.role === 'parent');
+  const classes = new Set(students.map(student => student.class).filter(Boolean));
+  const schedules = readLocalData<Array<{ subject?: string }>>('sw-school:schedules', []);
+  const subjects = new Set(schedules.map(entry => entry.subject).filter(Boolean));
+  const today = new Date().toISOString().slice(0, 10);
+  const todayRecords = attendance.filter(record => record.date === today && record.source === 'daily');
+  const countStatus = (status: string) => todayRecords.filter(record => record.status === status).length;
   return (
     <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
       
@@ -15,53 +28,54 @@ export function AdminDashboard() {
         </div>
         
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="p-4 rounded-2xl border border-emerald-100 bg-emerald-50 flex flex-col justify-between">
-            <div className="flex justify-between items-start mb-2">
+          <div className="relative overflow-hidden p-4 rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50 to-white flex flex-col justify-between">
+            <Users aria-hidden="true" className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 text-emerald-500/10" />
+            <div className="relative z-10 flex justify-between items-start mb-2">
               <div className="p-2 bg-white rounded-xl text-emerald-600 shadow-sm">
                 <Users className="w-5 h-5" />
               </div>
-              <span className="text-[10px] font-bold text-emerald-500 bg-emerald-100 px-2 py-1 rounded-full">+12</span>
             </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-800">1,245</p>
+            <div className="relative z-10">
+              <p className="text-2xl font-bold text-slate-800">{students.length.toLocaleString('th-TH')}</p>
               <p className="text-slate-500 text-xs font-bold mt-1 uppercase">นักเรียนทั้งหมด</p>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl border border-blue-100 bg-blue-50 flex flex-col justify-between">
-            <div className="flex justify-between items-start mb-2">
+          <div className="relative overflow-hidden p-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 via-blue-50 to-white flex flex-col justify-between">
+            <UserCheck aria-hidden="true" className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 text-blue-500/10" />
+            <div className="relative z-10 flex justify-between items-start mb-2">
               <div className="p-2 bg-white rounded-xl text-blue-600 shadow-sm">
                 <UserCheck className="w-5 h-5" />
               </div>
-              <span className="text-[10px] font-bold text-blue-500 bg-blue-100 px-2 py-1 rounded-full">+8</span>
             </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-800">950</p>
-              <p className="text-slate-500 text-xs font-bold mt-1 uppercase">ผู้ปกครองเข้าระบบ</p>
+            <div className="relative z-10">
+              <p className="text-2xl font-bold text-slate-800">{parents.length.toLocaleString('th-TH')}</p>
+              <p className="text-slate-500 text-xs font-bold mt-1 uppercase">ผู้ปกครอง</p>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl border border-purple-100 bg-purple-50 flex flex-col justify-between">
-            <div className="flex justify-between items-start mb-2">
+          <div className="relative overflow-hidden p-4 rounded-2xl border border-purple-100 bg-gradient-to-br from-purple-50 via-purple-50 to-white flex flex-col justify-between">
+            <School aria-hidden="true" className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 text-purple-500/10" />
+            <div className="relative z-10 flex justify-between items-start mb-2">
               <div className="p-2 bg-white rounded-xl text-purple-600 shadow-sm">
                 <School className="w-5 h-5" />
               </div>
             </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-800">36</p>
+            <div className="relative z-10">
+              <p className="text-2xl font-bold text-slate-800">{classes.size.toLocaleString('th-TH')}</p>
               <p className="text-slate-500 text-xs font-bold mt-1 uppercase">ห้องเรียน</p>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl border border-amber-100 bg-amber-50 flex flex-col justify-between">
-            <div className="flex justify-between items-start mb-2">
+          <div className="relative overflow-hidden p-4 rounded-2xl border border-amber-100 bg-gradient-to-br from-amber-50 via-amber-50 to-white flex flex-col justify-between">
+            <BookOpen aria-hidden="true" className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 text-amber-500/10" />
+            <div className="relative z-10 flex justify-between items-start mb-2">
               <div className="p-2 bg-white rounded-xl text-amber-600 shadow-sm">
                 <BookOpen className="w-5 h-5" />
               </div>
-              <span className="text-[10px] font-bold text-amber-500 bg-amber-100 px-2 py-1 rounded-full">+5</span>
             </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-800">128</p>
+            <div className="relative z-10">
+              <p className="text-2xl font-bold text-slate-800">{subjects.size.toLocaleString('th-TH')}</p>
               <p className="text-slate-500 text-xs font-bold mt-1 uppercase">รายวิชา</p>
             </div>
           </div>
@@ -75,48 +89,60 @@ export function AdminDashboard() {
             <QrCode className="text-indigo-500" /> สถิติการมาเรียนวันนี้ (สแกน QR Code)
           </h3>
           <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
-            อัปเดตล่าสุด: {new Date().toLocaleTimeString('th-TH')}
+            ข้อมูลวันที่ {new Date().toLocaleDateString('th-TH')}
           </span>
         </div>
         
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="p-4 rounded-2xl border border-emerald-100 bg-emerald-50 flex items-center gap-4">
+          <div className="relative overflow-hidden p-4 rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50 to-white flex items-center gap-4">
+             <CheckCircle2 aria-hidden="true" className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 text-emerald-500/10" />
+             <div className="relative z-10 flex items-center gap-4">
              <div className="p-3 bg-white rounded-full text-emerald-500 shadow-sm">
                <CheckCircle2 className="w-6 h-6" />
              </div>
              <div>
-               <p className="text-2xl font-bold text-emerald-700">1,180</p>
+               <p className="text-2xl font-bold text-emerald-700">{countStatus('present').toLocaleString('th-TH')}</p>
                <p className="text-xs font-bold text-emerald-600 uppercase">มาเรียนปกติ</p>
+             </div>
              </div>
           </div>
           
-          <div className="p-4 rounded-2xl border border-amber-100 bg-amber-50 flex items-center gap-4">
+          <div className="relative overflow-hidden p-4 rounded-2xl border border-amber-100 bg-gradient-to-br from-amber-50 via-amber-50 to-white flex items-center gap-4">
+             <Clock aria-hidden="true" className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 text-amber-500/10" />
+             <div className="relative z-10 flex items-center gap-4">
              <div className="p-3 bg-white rounded-full text-amber-500 shadow-sm">
                <Clock className="w-6 h-6" />
              </div>
              <div>
-               <p className="text-2xl font-bold text-amber-700">45</p>
+               <p className="text-2xl font-bold text-amber-700">{countStatus('late').toLocaleString('th-TH')}</p>
                <p className="text-xs font-bold text-amber-600 uppercase">มาสาย</p>
+             </div>
              </div>
           </div>
           
-          <div className="p-4 rounded-2xl border border-blue-100 bg-blue-50 flex items-center gap-4">
+          <div className="relative overflow-hidden p-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 via-blue-50 to-white flex items-center gap-4">
+             <CalendarDays aria-hidden="true" className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 text-blue-500/10" />
+             <div className="relative z-10 flex items-center gap-4">
              <div className="p-3 bg-white rounded-full text-blue-500 shadow-sm">
                <CalendarDays className="w-6 h-6" />
              </div>
              <div>
-               <p className="text-2xl font-bold text-blue-700">15</p>
+               <p className="text-2xl font-bold text-blue-700">{countStatus('leave').toLocaleString('th-TH')}</p>
                <p className="text-xs font-bold text-blue-600 uppercase">ลา</p>
+             </div>
              </div>
           </div>
           
-          <div className="p-4 rounded-2xl border border-rose-100 bg-rose-50 flex items-center gap-4">
+          <div className="relative overflow-hidden p-4 rounded-2xl border border-rose-100 bg-gradient-to-br from-rose-50 via-rose-50 to-white flex items-center gap-4">
+             <XCircle aria-hidden="true" className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 text-rose-500/10" />
+             <div className="relative z-10 flex items-center gap-4">
              <div className="p-3 bg-white rounded-full text-rose-500 shadow-sm">
                <XCircle className="w-6 h-6" />
              </div>
              <div>
-               <p className="text-2xl font-bold text-rose-700">5</p>
+               <p className="text-2xl font-bold text-rose-700">{countStatus('absent').toLocaleString('th-TH')}</p>
                <p className="text-xs font-bold text-rose-600 uppercase">ขาดเรียน</p>
+             </div>
              </div>
           </div>
         </div>

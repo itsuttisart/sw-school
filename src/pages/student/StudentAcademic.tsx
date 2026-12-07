@@ -3,26 +3,20 @@ import { User } from '@/lib/types';
 import { Calendar, BookOpen, Clock, FileEdit, CheckCircle, XCircle, AlertCircle, CalendarDays, Upload, FileText, CheckSquare } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import Swal from 'sweetalert2';
+import { useAttendanceSnapshot } from '@/lib/attendanceStore';
+import { readLocalData } from '@/lib/localData';
 
 // ---------------------------------------------------------
 // 1. ตารางเรียน (Student Schedule)
 // ---------------------------------------------------------
-const STUDENT_SCHEDULE = [
-  { day: 'จันทร์', slots: [
-    { time: '08:30-09:20', subject: 'ค21101 คณิตศาสตร์', teacher: 'ครูจิตตรา รักเรียน', room: 'อาคาร 1 ห้อง 124' },
-    { time: '09:20-10:10', subject: 'ท21101 ภาษาไทย', teacher: 'ครูสมปอง ทองดี', room: 'อาคาร 2 ห้อง 201' },
-    { time: '10:10-11:00', subject: 'ว21101 วิทยาศาสตร์', teacher: 'ครูวิชัย ใจเย็น', room: 'ห้องแล็บ 1' },
-    { time: '11:00-11:50', subject: 'พักกลางวัน', teacher: '', room: '' },
-  ]},
-  { day: 'อังคาร', slots: [
-    { time: '08:30-09:20', subject: 'อ21101 ภาษาอังกฤษ', teacher: 'ครูแอนนา สมิธ', room: 'อาคาร 3 ห้อง 305' },
-    { time: '09:20-10:10', subject: 'ค21101 คณิตศาสตร์', teacher: 'ครูจิตตรา รักเรียน', room: 'อาคาร 1 ห้อง 124' },
-    { time: '10:10-11:00', subject: 'ส21101 สังคมศึกษา', teacher: 'ครูสมศรี ดีใจ', room: 'อาคาร 2 ห้อง 202' },
-    { time: '11:00-11:50', subject: 'พักกลางวัน', teacher: '', room: '' },
-  ]},
-];
-
 export function StudentSchedule({ user }: { user: User }) {
+  const schedules = readLocalData<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>('sw-school:schedules', []);
+  const days = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'];
+  const times = ['08:30-09:20', '09:20-10:10', '10:10-11:00', '11:00-11:50'];
+  const studentSchedule = days.map(day => ({ day, slots: times.map((time, index) => {
+    const item = schedules.find(entry => entry.day === day && entry.period === index + 1 && entry.className === user.class);
+    return item ? { time, subject: item.subject, teacher: item.teacher, room: item.className } : { time, subject: '', teacher: '', room: '' };
+  }) }));
   return (
     <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-200">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
@@ -35,7 +29,7 @@ export function StudentSchedule({ user }: { user: User }) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[800px] border-collapse">
+        <table className="w-full min-w-200 border-collapse">
           <thead>
             <tr>
               <th className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-600 text-center w-24">วัน / เวลา</th>
@@ -46,12 +40,12 @@ export function StudentSchedule({ user }: { user: User }) {
             </tr>
           </thead>
           <tbody>
-            {STUDENT_SCHEDULE.map((dayData, i) => (
+            {studentSchedule.map((dayData, i) => (
               <tr key={i}>
                 <td className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-700 text-center">{dayData.day}</td>
                 {dayData.slots.map((slot, j) => (
                   <td key={j} className="p-2 border border-slate-200 text-center h-24 align-top">
-                    {slot.subject === 'พักกลางวัน' ? (
+                    {!slot.subject ? (
                       <div className="bg-amber-50 rounded-xl p-3 h-full flex flex-col items-center justify-center text-amber-700">
                         <span className="font-bold text-sm">{slot.subject}</span>
                       </div>
@@ -147,22 +141,24 @@ export function StudentHomework({ user }: { user: User }) {
 // ---------------------------------------------------------
 // 3. การเข้าเรียน (Student Attendance)
 // ---------------------------------------------------------
-const ATTENDANCE_LOG = [
-  { date: '2026-09-11', type: 'homeroom', status: 'present', time: '07:30' },
-  { date: '2026-09-11', type: 'class', subject: 'ค21101 คณิตศาสตร์', status: 'present', time: '08:30' },
-  { date: '2026-09-10', type: 'homeroom', status: 'present', time: '07:45' },
-  { date: '2026-09-10', type: 'class', subject: 'ว21101 วิทยาศาสตร์', status: 'present', time: '09:20' },
-  { date: '2026-09-09', type: 'homeroom', status: 'absent', time: '-' },
-];
-
-const SUBJECT_ATTENDANCE_SUMMARY = [
-  { subject: 'ค21101 คณิตศาสตร์', present: 18, absent: 1, leave: 1, late: 0, total: 20 },
-  { subject: 'ท21101 ภาษาไทย', present: 19, absent: 0, leave: 0, late: 1, total: 20 },
-  { subject: 'ว21101 วิทยาศาสตร์', present: 15, absent: 3, leave: 0, late: 2, total: 20 },
-  { subject: 'อ21101 ภาษาอังกฤษ', present: 20, absent: 0, leave: 0, late: 0, total: 20 },
-];
-
 export function StudentAttendance({ user }: { user: User }) {
+  const records = useAttendanceSnapshot().filter(record => record.studentId === user.id);
+  const dailyRecords = records.filter(record => record.source === 'daily');
+  const presentCount = dailyRecords.filter(record => record.status === 'present').length;
+  const absentCount = dailyRecords.filter(record => record.status === 'absent').length;
+  const leaveCount = dailyRecords.filter(record => record.status === 'leave').length;
+  const attendedCount = presentCount + dailyRecords.filter(record => record.status === 'late').length;
+  const attendanceRate = dailyRecords.length ? Math.round(attendedCount / dailyRecords.length * 100) : null;
+  const subjectMap = new Map<string, { subject: string; present: number; absent: number; leave: number; late: number; total: number }>();
+  records.filter(record => record.source === 'subject').forEach(record => {
+    const subject = record.subjectId?.split(':')[0] || 'ไม่ระบุรายวิชา';
+    const summary = subjectMap.get(subject) || { subject, present: 0, absent: 0, leave: 0, late: 0, total: 0 };
+    summary[record.status === 'pending' ? 'absent' : record.status] += 1;
+    summary.total += 1;
+    subjectMap.set(subject, summary);
+  });
+  const subjectSummary = [...subjectMap.values()];
+  const attendanceLog = records.slice().sort((a, b) => b.date.localeCompare(a.date));
   return (
     <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-200">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
@@ -177,25 +173,25 @@ export function StudentAttendance({ user }: { user: User }) {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
          <div className="p-4 border border-emerald-100 rounded-2xl bg-emerald-50 flex flex-col justify-between shadow-sm">
             <span className="font-bold text-emerald-700 text-sm mb-1">มาเรียน (โฮมรูม)</span>
-            <h3 className="text-2xl md:text-3xl font-bold text-emerald-600">45</h3>
+            <h3 className="text-2xl md:text-3xl font-bold text-emerald-600">{presentCount}</h3>
          </div>
          <div className="p-4 border border-rose-100 rounded-2xl bg-rose-50 flex flex-col justify-between shadow-sm">
             <span className="font-bold text-rose-700 text-sm mb-1">ขาดเรียน</span>
-            <h3 className="text-2xl md:text-3xl font-bold text-rose-600">2</h3>
+            <h3 className="text-2xl md:text-3xl font-bold text-rose-600">{absentCount}</h3>
          </div>
          <div className="p-4 border border-amber-100 rounded-2xl bg-amber-50 flex flex-col justify-between shadow-sm">
             <span className="font-bold text-amber-700 text-sm mb-1">ลากิจ/ป่วย</span>
-            <h3 className="text-2xl md:text-3xl font-bold text-amber-600">3</h3>
+            <h3 className="text-2xl md:text-3xl font-bold text-amber-600">{leaveCount}</h3>
          </div>
          <div className="p-4 border border-blue-100 rounded-2xl bg-blue-50 flex flex-col justify-between shadow-sm">
             <span className="font-bold text-blue-700 text-sm mb-1">เปอร์เซ็นต์มาเรียน</span>
-            <h3 className="text-2xl md:text-3xl font-bold text-blue-600">90%</h3>
+            <h3 className="text-2xl md:text-3xl font-bold text-blue-600">{attendanceRate === null ? '-' : `${attendanceRate}%`}</h3>
          </div>
       </div>
 
       <h3 className="text-lg font-bold text-slate-800 mb-4 border-b border-slate-100 pb-2">สรุปการเข้าเรียนรายวิชา</h3>
       <div className="overflow-x-auto rounded-xl border border-slate-200 mb-8">
-        <table className="w-full text-sm text-left text-slate-600 min-w-[600px]">
+        <table className="w-full text-sm text-left text-slate-600 min-w-150">
           <thead className="text-xs text-slate-700 uppercase bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="px-6 py-4 font-bold">รายวิชา</th>
@@ -207,8 +203,8 @@ export function StudentAttendance({ user }: { user: User }) {
             </tr>
           </thead>
           <tbody>
-            {SUBJECT_ATTENDANCE_SUMMARY.map((sub, idx) => (
-              <tr key={idx} className="bg-white border-b border-slate-100 hover:bg-slate-50">
+            {subjectSummary.map((sub) => (
+              <tr key={sub.subject} className="bg-white border-b border-slate-100 hover:bg-slate-50">
                 <td className="px-6 py-4 font-bold text-slate-800">{sub.subject}</td>
                 <td className="px-6 py-4 text-center text-emerald-600 font-bold">{sub.present}</td>
                 <td className="px-6 py-4 text-center text-rose-600 font-bold">{sub.absent}</td>
@@ -217,6 +213,7 @@ export function StudentAttendance({ user }: { user: User }) {
                 <td className="px-6 py-4 text-center text-slate-500 font-bold">{sub.total}</td>
               </tr>
             ))}
+            {subjectSummary.length === 0 && <tr><td colSpan={6} className="px-6 py-8 text-center text-slate-500">ยังไม่มีบันทึกการเข้าเรียนรายวิชา</td></tr>}
           </tbody>
         </table>
       </div>
@@ -233,26 +230,29 @@ export function StudentAttendance({ user }: { user: User }) {
             </tr>
           </thead>
           <tbody>
-            {ATTENDANCE_LOG.map((log, idx) => (
-              <tr key={idx} className="bg-white border-b border-slate-100 hover:bg-slate-50">
+            {attendanceLog.map((log) => (
+              <tr key={log.id} className="bg-white border-b border-slate-100 hover:bg-slate-50">
                 <td className="px-6 py-4 font-medium text-slate-900">{log.date}</td>
                 <td className="px-6 py-4">
-                  {log.type === 'homeroom' ? (
+                  {log.source === 'daily' ? (
                     <span className="font-bold text-blue-600">เข้าแถว / โฮมรูม</span>
                   ) : (
-                    <span>เข้าเรียนวิชา: <span className="font-bold text-slate-700">{log.subject}</span></span>
+                    <span>เข้าเรียนวิชา: <span className="font-bold text-slate-700">{log.subjectId?.split(':')[0]}</span></span>
                   )}
                 </td>
-                <td className="px-6 py-4">{log.time}</td>
+                <td className="px-6 py-4">{log.arrival || '-'}</td>
                 <td className="px-6 py-4">
-                  {log.status === 'present' ? (
+                  {log.status === 'present' || log.status === 'late' ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700"><CheckCircle size={12}/> มา</span>
+                  ) : log.status === 'leave' ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-700"><AlertCircle size={12}/> ลา</span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700"><XCircle size={12}/> ขาด</span>
                   )}
                 </td>
               </tr>
             ))}
+            {attendanceLog.length === 0 && <tr><td colSpan={4} className="px-6 py-8 text-center text-slate-500">ยังไม่มีประวัติการเข้าเรียน</td></tr>}
           </tbody>
         </table>
       </div>

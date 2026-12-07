@@ -1,20 +1,30 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User } from '@/lib/types';
 import { MessageCircle, Phone, Send, Info } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useSchoolData } from '@/lib/useSchoolData';
+import { appendConversationMessage, ChatMessage, getConversation } from '@/lib/chatStore';
 
 export function ParentChat({ user }: { user: User }) {
-  const [messages, setMessages] = useState([
-    { id: 1, text: 'สวัสดีค่ะคุณแม่ น้องมาลีมีอาการปวดหัวนิดหน่อยตอนบ่าย ครูเลยให้ไปพักที่ห้องพยาบาลนะคะ', sender: 'teacher', time: '14:30' },
-    { id: 2, text: 'รับทราบค่ะครู ตอนนี้น้องอาการดีขึ้นไหมคะ?', sender: 'parent', time: '14:35' },
-    { id: 3, text: 'ดีขึ้นแล้วค่ะ ทานยาแล้วหลับไปพักนึง ตอนนี้ตื่นแล้วค่ะ เดี๋ยวตอนเย็นคุณแม่มารับตามปกติได้เลยค่ะ', sender: 'teacher', time: '14:40' },
-  ]);
+  const { users } = useSchoolData();
+  const children = users.filter(student => student.role === 'student' && student.parentIds?.includes(user.id));
+  const [selectedStudentId, setSelectedStudentId] = useState(children[0]?.id || '');
+  const student = children.find(child => child.id === selectedStudentId) || children[0];
+  const teacher = users.find(candidate => candidate.role === 'teacher' && candidate.advisoryClass === student?.class) || users.find(candidate => candidate.role === 'teacher');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
+
+  useEffect(() => {
+    setMessages(teacher && student ? getConversation(teacher.id, user.id) : []);
+  }, [teacher?.id, student?.id, user.id]);
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim()) return;
-    setMessages([...messages, { id: Date.now(), text: input, sender: 'parent', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
+    if (!teacher || !student) return;
+    const message: ChatMessage = { id: crypto.randomUUID(), text: input.trim(), sender: 'parent', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+    appendConversationMessage(teacher.id, user.id, message);
+    setMessages(current => [...current, message]);
     setInput('');
   };
 
@@ -23,11 +33,11 @@ export function ParentChat({ user }: { user: User }) {
       <div className="flex justify-between items-center pb-4 border-b border-slate-100 mb-4">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold text-lg">
-            จต
+            {teacher?.name.charAt(0) || 'ครู'}
           </div>
           <div>
-            <h3 className="font-bold text-slate-800">ครูจิตตรา รักเรียน</h3>
-            <p className="text-sm text-slate-500">ครูที่ปรึกษา ม.1/1</p>
+            <h3 className="font-bold text-slate-800">{teacher?.name || 'ยังไม่มีครูที่ปรึกษา'}</h3>
+            <p className="text-sm text-slate-500">ครูที่ปรึกษา {student?.class || ''}</p>
           </div>
         </div>
         <div className="flex gap-2">
@@ -40,6 +50,8 @@ export function ParentChat({ user }: { user: User }) {
         </div>
       </div>
 
+      {children.length > 1 && <label className="mb-3 text-sm font-semibold text-slate-600">สนทนาเกี่ยวกับ<select value={selectedStudentId} onChange={event => setSelectedStudentId(event.target.value)} className="ml-2 rounded-lg border border-slate-200 bg-white px-2 py-1">{children.map(child => <option key={child.id} value={child.id}>{child.name}</option>)}</select></label>}
+
       <div className="flex-1 overflow-y-auto space-y-4 p-2 bg-slate-50 rounded-2xl mb-4">
         {messages.map((msg) => (
           <div key={msg.id} className={`flex ${msg.sender === 'parent' ? 'justify-end' : 'justify-start'}`}>
@@ -49,6 +61,7 @@ export function ParentChat({ user }: { user: User }) {
             </div>
           </div>
         ))}
+        {messages.length === 0 && <p className="m-auto p-8 text-center text-sm text-slate-500">ยังไม่มีข้อความในบทสนทนานี้</p>}
       </div>
 
       <form onSubmit={handleSend} className="flex gap-2 items-center">

@@ -1,5 +1,5 @@
-import { mockUsers } from '@/lib/data';
 import { User } from '@/lib/types';
+import { getSchoolData } from '@/lib/schoolStore';
 
 const SESSION_KEY = 'sw-school:active-user';
 const PIN_KEY_PREFIX = 'sw-school:pin:';
@@ -69,7 +69,7 @@ export function getStartupAuth(): StartupAuth {
     if (!session) return { authenticatedUser: null, lockedUser: null };
 
     const { userId } = JSON.parse(session) as { userId?: string };
-    const user = mockUsers.find(candidate => candidate.id === userId);
+    const user = getSchoolData().users.find(candidate => candidate.id === userId);
     if (!user || !getSavedPin(user.id)) {
       clearRememberedUser();
       return { authenticatedUser: null, lockedUser: null };
@@ -146,5 +146,5 @@ export async function setUserPassword(userId: string, password: string) {
 export async function verifyUserPassword(userId: string, password: string) {
   const storedPassword = localStorage.getItem(`${PASSWORD_KEY_PREFIX}${userId}`);
   if (storedPassword !== null) return verifyDerivedCredential(PASSWORD_KEY_PREFIX, userId, password);
-  return mockUsers.find(user => user.id === userId)?.password === password;
+  return getSchoolData().users.find(user => user.id === userId)?.password === password;
 }

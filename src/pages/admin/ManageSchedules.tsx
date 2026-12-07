@@ -3,6 +3,7 @@ import { CalendarDays, Pencil, Plus, Settings, Trash2, Wand2, X } from 'lucide-r
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
+import { useSchoolData } from '@/lib/useSchoolData';
 
 type ScheduleEntry = {
   id: string;
@@ -68,6 +69,9 @@ const emptyDraft = (className: string, teacher: string): ScheduleDraft => ({
 });
 
 export function AdminManageSchedules() {
+  const { users } = useSchoolData();
+  const classOptions = Array.from(new Set([...CLASSES, ...users.filter(user => user.role === 'student').map(user => user.class).filter((value): value is string => Boolean(value))]));
+  const teacherOptions = Array.from(new Set([...TEACHERS, ...users.filter(user => user.role === 'teacher').map(user => user.name)]));
   const [viewMode, setViewMode] = useState<'class' | 'teacher' | 'setup'>('class');
   const [entries, setEntries] = useState<ScheduleEntry[]>(readSchedule);
   const [selectedClass, setSelectedClass] = useState(CLASSES[0]);
@@ -135,7 +139,7 @@ export function AdminManageSchedules() {
       period: (index % PERIODS.length) + 1,
       className: selectedClass,
       subject: SUBJECTS[index],
-      teacher: TEACHERS[index % TEACHERS.length]
+      teacher: teacherOptions[index % teacherOptions.length]
     }));
     setEntries(current => [...current.filter(entry => entry.className !== selectedClass), ...generated]);
   };
@@ -165,14 +169,14 @@ export function AdminManageSchedules() {
         {viewMode === 'class' && (
           <label className="w-full text-sm font-semibold text-slate-700 sm:max-w-xs">ห้องเรียน
             <select value={selectedClass} onChange={event => setSelectedClass(event.target.value)} className="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-              {CLASSES.map(className => <option key={className}>{className}</option>)}
+              {classOptions.map(className => <option key={className}>{className}</option>)}
             </select>
           </label>
         )}
         {viewMode === 'teacher' && (
           <label className="w-full text-sm font-semibold text-slate-700 sm:max-w-xs">ผู้สอน
             <select value={selectedTeacher} onChange={event => setSelectedTeacher(event.target.value)} className="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-              {TEACHERS.map(teacher => <option key={teacher}>{teacher}</option>)}
+              {teacherOptions.map(teacher => <option key={teacher}>{teacher}</option>)}
             </select>
           </label>
         )}
@@ -231,8 +235,8 @@ export function AdminManageSchedules() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="text-sm font-semibold">วัน<select value={draft.day} onChange={event => setDraft({ ...draft, day: event.target.value })} className="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3">{DAYS.map(day => <option key={day}>{day}</option>)}</select></label>
               <label className="text-sm font-semibold">คาบ<select value={draft.period} onChange={event => setDraft({ ...draft, period: Number(event.target.value) })} className="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3">{PERIODS.map(period => <option key={period.id} value={period.id}>{period.time}</option>)}</select></label>
-              <label className="text-sm font-semibold">ห้องเรียน<select value={draft.className} onChange={event => setDraft({ ...draft, className: event.target.value })} className="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3">{CLASSES.map(className => <option key={className}>{className}</option>)}</select></label>
-              <label className="text-sm font-semibold">ผู้สอน<select value={draft.teacher} onChange={event => setDraft({ ...draft, teacher: event.target.value })} className="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3">{TEACHERS.map(teacher => <option key={teacher}>{teacher}</option>)}</select></label>
+              <label className="text-sm font-semibold">ห้องเรียน<select value={draft.className} onChange={event => setDraft({ ...draft, className: event.target.value })} className="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3">{classOptions.map(className => <option key={className}>{className}</option>)}</select></label>
+              <label className="text-sm font-semibold">ผู้สอน<select value={draft.teacher} onChange={event => setDraft({ ...draft, teacher: event.target.value })} className="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3">{teacherOptions.map(teacher => <option key={teacher}>{teacher}</option>)}</select></label>
               <label className="text-sm font-semibold sm:col-span-2">รายวิชา<select value={draft.subject} onChange={event => setDraft({ ...draft, subject: event.target.value })} className="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3">{SUBJECTS.map(subject => <option key={subject}>{subject}</option>)}</select></label>
             </div>
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">

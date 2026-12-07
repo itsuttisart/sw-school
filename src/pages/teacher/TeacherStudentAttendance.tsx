@@ -4,33 +4,27 @@ import { CheckSquare, QrCode, Search, Filter, CheckCircle, XCircle, AlertCircle,
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
-
-const MOCK_STUDENTS = [
-  { id: '65001', name: 'ด.ช. สมชาย รักเรียน', class: 'ม.1/1', number: 1, arrival: '07:30', departure: null, status: 'present' },
-  { id: '65002', name: 'ด.ญ. สมหญิง จริงใจ', class: 'ม.1/1', number: 2, arrival: null, departure: null, status: 'absent' },
-  { id: '65003', name: 'ด.ช. เก่งกาจ สามารถ', class: 'ม.1/1', number: 3, arrival: '07:45', departure: '16:00', status: 'present' },
-  { id: '65004', name: 'ด.ญ. มาลี สวยงาม', class: 'ม.1/1', number: 4, arrival: null, departure: null, status: 'leave' },
-  { id: '65005', name: 'ด.ช. วิชา สมาร์ท', class: 'ม.1/1', number: 5, arrival: null, departure: null, status: 'pending' },
-];
-
-const MOCK_REPORT_SUMMARY = [
-  { id: '65001', name: 'ด.ช. สมชาย รักเรียน', number: 1, present: 45, absent: 0, leave: 1, late: 1, total: 47 },
-  { id: '65002', name: 'ด.ญ. สมหญิง จริงใจ', number: 2, present: 40, absent: 5, leave: 2, late: 0, total: 47 },
-  { id: '65003', name: 'ด.ช. เก่งกาจ สามารถ', number: 3, present: 43, absent: 0, leave: 0, late: 4, total: 47 },
-  { id: '65004', name: 'ด.ญ. มาลี สวยงาม', number: 4, present: 42, absent: 1, leave: 4, late: 0, total: 47 },
-  { id: '65005', name: 'ด.ช. วิชา สมาร์ท', number: 5, present: 44, absent: 0, leave: 0, late: 3, total: 47 },
-];
+import { useSchoolData } from '@/lib/useSchoolData';
+import { recordAttendance, useAttendanceSnapshot } from '@/lib/attendanceStore';
 
 export function TeacherStudentAttendance({ user }: { user: User }) {
+  const { users } = useSchoolData();
+  const attendanceRecords = useAttendanceSnapshot();
   const [activeTab, setActiveTab] = useState<'checkin' | 'report'>('checkin');
-  const [students, setStudents] = useState(MOCK_STUDENTS);
   const [searchTerm, setSearchTerm] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [reportPeriod, setReportPeriod] = useState<'daily' | 'monthly' | 'termly'>('monthly');
 
+  const roster = users.filter(student => student.role === 'student' && student.studentId && (!user.advisoryClass || student.class === user.advisoryClass));
+  const dailyRecords = attendanceRecords.filter(record => record.date === date && record.source === 'daily');
+  const students = roster.map((student, index) => {
+    const record = dailyRecords.find(item => item.studentId === student.id);
+    return { id: student.id, studentCode: student.studentId || '', name: student.name, class: student.class || '-', number: student.studentNumber || String(index + 1), arrival: record?.arrival || null, departure: record?.departure || null, status: record?.status || 'pending' };
+  });
+
   useEffect(() => {
     if (activeTab === 'report') {
-      const lateStudents = MOCK_REPORT_SUMMARY.filter(s => s.late >= 3);
+      const lateStudents = reportRows.filter(student => student.late >= 3);
       if (lateStudents.length > 0) {
         Swal.fire({
           title: 'แจ้งเตือนพฤติกรรมสาย',
@@ -72,11 +66,7 @@ export function TeacherStudentAttendance({ user }: { user: User }) {
         const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         const isLate = time > LATE_THRESHOLD;
         
-        setStudents(students.map(s => 
-          s.status === 'pending' 
-            ? { ...s, status: isLate ? 'late' : 'present', arrival: time } 
-            : s
-        ));
+        recordAttendance(students.filter(student => student.status === 'pending').map(student => ({ studentId: student.id, date, status: isLate ? 'late' : 'present', arrival: time, source: 'daily' as const })));
         
         Swal.fire({
           title: 'สำเร็จ',
@@ -94,26 +84,21 @@ export function TeacherStudentAttendance({ user }: { user: User }) {
     const isLate = (newStatus === 'present' || newStatus === 'late') && time > LATE_THRESHOLD;
     const finalStatus = (newStatus === 'present' && isLate) ? 'late' : newStatus;
 
-    setStudents(students.map(s => {
-      if (s.id === id) {
-        return {
-          ...s,
-          status: finalStatus,
-          arrival: (finalStatus === 'present' || finalStatus === 'late') && !s.arrival ? time : s.arrival,
-          departure: (finalStatus === 'present' || finalStatus === 'late') && s.arrival && !s.departure ? time : s.departure
-        };
-      }
-      return s;
-    }));
+    const student = students.find(item => item.id === id);
+    if (!student) return;
+    recordAttendance([{ studentId: id, date, status: finalStatus as 'present' | 'late' | 'absent' | 'leave', arrival: (finalStatus === 'present' || finalStatus === 'late') ? student.arrival || time : undefined, departure: finalStatus === 'present' && student.arrival ? student.departure || time : undefined, source: 'daily' }]);
   };
 
   const filtered = students.filter(s => 
     s.name.includes(searchTerm) || s.id.includes(searchTerm)
   );
 
-  const filteredReport = MOCK_REPORT_SUMMARY.filter(s => 
-    s.name.includes(searchTerm)
-  );
+  const reportStart = reportPeriod === 'daily' ? date : reportPeriod === 'monthly' ? `${date.slice(0, 7)}-01` : `${date.slice(0, 4)}-01-01`;
+  const reportRows = roster.map((student, index) => {
+    const records = attendanceRecords.filter(record => record.studentId === student.id && record.source === 'daily' && record.date >= reportStart && record.date <= date);
+    return { id: student.id, name: student.name, number: student.studentNumber || String(index + 1), present: records.filter(record => record.status === 'present').length, late: records.filter(record => record.status === 'late').length, absent: records.filter(record => record.status === 'absent').length, leave: records.filter(record => record.status === 'leave').length, total: records.length };
+  });
+  const filteredReport = reportRows.filter(student => student.name.includes(searchTerm) || student.id.includes(searchTerm));
 
   return (
     <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-200 min-h-[70vh]">
@@ -196,7 +181,7 @@ export function TeacherStudentAttendance({ user }: { user: User }) {
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full text-sm text-left text-slate-600 min-w-[800px]">
+            <table className="w-full text-sm text-left text-slate-600 min-w-200">
               <thead className="text-xs text-slate-700 uppercase bg-slate-50 border-b border-slate-200">
                 <tr>
                   <th className="px-4 py-3 font-bold w-16 text-center">เลขที่</th>
@@ -301,7 +286,7 @@ export function TeacherStudentAttendance({ user }: { user: User }) {
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full text-sm text-left text-slate-600 min-w-[700px]">
+            <table className="w-full text-sm text-left text-slate-600 min-w-175">
               <thead className="text-xs text-slate-700 uppercase bg-slate-50 border-b border-slate-200">
                 <tr>
                   <th className="px-4 py-3 font-bold w-16 text-center">เลขที่</th>

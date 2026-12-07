@@ -2,27 +2,32 @@ import { FormEvent, useEffect, useState } from 'react';
 import { CalendarDays, Check, Clock, FileText, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { mockUsers } from '@/lib/data';
 import { readLocalData, writeLocalData } from '@/lib/localData';
 import { User } from '@/lib/types';
+import { getLinkedStudents } from '@/lib/schoolStore';
+import { useSchoolData } from '@/lib/useSchoolData';
 import Swal from 'sweetalert2';
 
 type LeaveStatus = 'pending' | 'approved' | 'rejected';
 type LeaveRequest = { id: string; requesterId: string; requesterName: string; requesterRole: string; studentId?: string; studentName?: string; leaveType: string; startDate: string; endDate: string; reason: string; status: LeaveStatus; reviewerNote: string; createdAt: string };
 const STORAGE_KEY = 'sw-school:leave-requests';
-const LEAVE_TYPES = ['ลาป่วย', 'ลากิจ', 'ลาเข้าร่วมกิจกรรม', 'อื่น ๆ'];
-const students = mockUsers.filter((user): user is User & { studentId: string } => user.role === 'student' && Boolean(user.studentId));
 const roleName: Record<string, string> = { student: 'นักเรียน', teacher: 'ครู', parent: 'ผู้ปกครอง' };
 
 export function LeaveRequests({ user }: { user: User }) {
+  const { masterData } = useSchoolData();
   const isAdmin = user.role === 'admin';
-  const children = user.role === 'parent' ? students.filter(student => user.childrenIds?.includes(student.id)) : [];
+  const children = user.role === 'parent' ? getLinkedStudents(user.id) : [];
+  const leaveTypes = (user.role === 'student' || user.role === 'parent' ? masterData.studentLeaveTypes : masterData.staffLeaveTypes).filter(item => item.active).map(item => item.name);
   const [requests, setRequests] = useState(() => readLocalData<LeaveRequest[]>(STORAGE_KEY, []));
-  const [leaveType, setLeaveType] = useState(LEAVE_TYPES[0]);
+  const [leaveType, setLeaveType] = useState('');
   const [studentId, setStudentId] = useState(children[0]?.id || '');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    if (!leaveTypes.includes(leaveType)) setLeaveType(leaveTypes[0] || '');
+  }, [leaveTypes, leaveType]);
 
   useEffect(() => {
     if (!writeLocalData(STORAGE_KEY, requests)) Swal.fire('บันทึกไม่สำเร็จ', 'พื้นที่จัดเก็บในเบราว์เซอร์อาจเต็ม', 'error');
@@ -32,6 +37,10 @@ export function LeaveRequests({ user }: { user: User }) {
     event.preventDefault();
     if (endDate < startDate) {
       Swal.fire('ช่วงวันลาไม่ถูกต้อง', 'วันสิ้นสุดต้องไม่อยู่ก่อนวันเริ่มลา', 'warning');
+      return;
+    }
+    if (!leaveTypes.includes(leaveType)) {
+      Swal.fire('ไม่มีประเภทการลาที่ใช้งาน', 'กรุณาให้ผู้ดูแลเพิ่มหรือเปิดใช้งานประเภทการลาในข้อมูลพื้นฐาน', 'warning');
       return;
     }
     if (user.role === 'parent' && !children.some(child => child.id === studentId)) {
@@ -72,7 +81,7 @@ export function LeaveRequests({ user }: { user: User }) {
       <header className="mb-6"><h2 className="flex items-center gap-2 text-xl font-bold text-slate-800 md:text-2xl"><CalendarDays className="text-emerald-600" />{isAdmin ? 'จัดการคำขอลา' : 'ยื่นคำขอลา'}</h2><p className="mt-1 text-sm text-slate-500">{isAdmin ? 'ตรวจสอบคำขอและบันทึกผลการพิจารณา' : 'ส่งคำขอลาและติดตามสถานะการพิจารณา'}</p></header>
       {!isAdmin && <form onSubmit={submitRequest} className="mb-7 grid grid-cols-1 gap-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 md:grid-cols-2">
         {user.role === 'parent' && <label className="text-sm font-semibold text-slate-700 md:col-span-2">นักเรียน<select required value={studentId} onChange={event => setStudentId(event.target.value)} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3">{children.map(child => <option key={child.id} value={child.id}>{child.name} · {child.studentId} · {child.class}</option>)}</select>{children.length === 0 && <span className="mt-1 block text-xs font-normal text-rose-600">ไม่พบบุตรที่ผูกกับบัญชีนี้</span>}</label>}
-        <label className="text-sm font-semibold text-slate-700">ประเภทการลา<select value={leaveType} onChange={event => setLeaveType(event.target.value)} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3">{LEAVE_TYPES.map(type => <option key={type}>{type}</option>)}</select></label>
+        <label className="text-sm font-semibold text-slate-700">ประเภทการลา<select required value={leaveType} onChange={event => setLeaveType(event.target.value)} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3"><option value="">เลือกประเภทการลา</option>{leaveTypes.map(type => <option key={type}>{type}</option>)}</select></label>
         <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold text-slate-700">วันเริ่ม<Input required type="date" value={startDate} onChange={event => setStartDate(event.target.value)} /></label><label className="text-sm font-semibold text-slate-700">วันสิ้นสุด<Input required type="date" min={startDate || undefined} value={endDate} onChange={event => setEndDate(event.target.value)} /></label></div>
         <label className="text-sm font-semibold text-slate-700 md:col-span-2">เหตุผลการลา<textarea required minLength={4} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} placeholder="ระบุเหตุผลและข้อมูลประกอบ" className="mt-1 min-h-24 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm" /></label>
         <div className="flex items-center justify-between gap-3 md:col-span-2"><p className="text-xs text-slate-500">ผู้ยื่น: {user.name} · {roleName[user.role]}</p><Button type="submit" disabled={user.role === 'parent' && children.length === 0}><Send size={16} className="mr-2" />ส่งคำขอ</Button></div>

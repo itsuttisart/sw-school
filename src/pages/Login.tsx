@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { User } from '@/lib/types';
-import { mockUsers } from '@/lib/data';
 import { getProfiledUser, verifyUserPassword } from '@/lib/authStore';
+import { useSchoolData } from '@/lib/useSchoolData';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import Swal from 'sweetalert2';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, GraduationCap, Sparkles } from 'lucide-react';
 
 export function Login({ onLogin }: { onLogin: (u: User) => void }) {
+  const { users } = useSchoolData();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -19,7 +20,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
     if (isSubmitting) return;
     setIsSubmitting(true);
     try {
-      const user = mockUsers.find(u => {
+      const user = users.find(u => {
         const profile = getProfiledUser(u);
         const matchIdentifier =
           (u.role === 'admin' && u.username === identifier) ||
@@ -56,13 +57,22 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   };
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-[#F1F5F9] p-4 font-sans">
-      <div className="w-full max-w-md bg-white rounded-3xl shadow-sm border border-slate-200 p-8 flex flex-col items-center">
-        <div className="w-16 h-16 bg-emerald-600 rounded-2xl flex items-center justify-center mb-6 shadow-lg shadow-emerald-500/30">
-          <span className="text-3xl font-bold text-white">S</span>
+    <div className="relative isolate flex min-h-screen w-full items-center justify-center overflow-x-hidden bg-gradient-to-br from-emerald-50 via-cyan-50 to-indigo-100 px-4 py-8 font-sans sm:py-12">
+      <div aria-hidden="true" className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-emerald-300/40 blur-3xl" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 -right-20 h-80 w-80 rounded-full bg-indigo-300/40 blur-3xl" />
+      <div className="relative w-full max-w-md overflow-hidden rounded-[2rem] border border-white/80 bg-white/90 p-6 shadow-2xl shadow-indigo-900/10 backdrop-blur-xl sm:p-9">
+        <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-r from-emerald-400 via-cyan-400 to-indigo-500" />
+        <div className="mb-6 flex flex-col items-center text-center">
+          <div className="relative mb-5 flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-xl shadow-emerald-500/30">
+            <GraduationCap size={38} strokeWidth={2.2} />
+            <span className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-amber-400 text-amber-950 shadow-md">
+              <Sparkles size={14} />
+            </span>
+          </div>
+          <p className="mb-1 text-xs font-bold uppercase tracking-[0.2em] text-emerald-600">School management system</p>
+          <h2 className="text-3xl font-extrabold tracking-tight text-slate-900">SW-SCHOOL</h2>
+          <p className="mt-2 max-w-xs text-sm font-medium leading-relaxed text-slate-500">ยินดีต้อนรับเข้าสู่ระบบ<br className="sm:hidden" /> จัดการข้อมูลสถานศึกษา</p>
         </div>
-        <h2 className="text-2xl font-bold text-slate-900 mb-1">SW-SCHOOL</h2>
-        <p className="text-slate-500 text-sm font-medium mb-8 text-center">เข้าสู่ระบบด้วย Username, เบอร์โทรศัพท์, หรือรหัสนักเรียน</p>
         
         <form onSubmit={handleLogin} className="w-full space-y-4">
           <div>
@@ -87,6 +97,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
               />
               <button 
                 type="button"
+                aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 onClick={() => setShowPassword(!showPassword)}
               >
@@ -96,31 +107,31 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           </div>
           
           <div className="pt-4">
-            <Button type="submit" disabled={isSubmitting} className="w-full" size="lg">
+            <Button type="submit" disabled={isSubmitting} className="w-full bg-gradient-to-r from-emerald-500 to-teal-600 shadow-lg shadow-emerald-500/25 hover:from-emerald-600 hover:to-teal-700" size="lg">
               เข้าสู่ระบบ
             </Button>
           </div>
         </form>
         
-        <div className="mt-8 pt-6 border-t border-slate-100 w-full text-xs text-slate-500 flex flex-col gap-2">
-          <p className="font-bold text-slate-700 text-sm mb-1">ตัวอย่างข้อมูลทดสอบระบบ:</p>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
+        <div className="mt-7 w-full border-t border-slate-100 pt-5 text-xs text-slate-500">
+          <p className="mb-3 text-sm font-bold text-slate-700">บัญชีตัวอย่างสำหรับทดลองใช้</p>
+          <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+            <div className="rounded-xl border border-amber-100 bg-gradient-to-br from-amber-50 to-white p-3">
               <p className="font-bold text-slate-700">👑 Admin</p>
               <p>User: admin</p>
               <p>Pass: password123</p>
             </div>
-            <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
+            <div className="rounded-xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3">
               <p className="font-bold text-slate-700">👨‍🏫 ครู</p>
               <p>โทร: 0812345678</p>
               <p>Pass: password123</p>
             </div>
-            <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
+            <div className="rounded-xl border border-emerald-100 bg-gradient-to-br from-emerald-50 to-white p-3">
               <p className="font-bold text-slate-700">👨‍🎓 นักเรียน</p>
               <p>รหัส: 65001</p>
               <p>Pass: password123</p>
             </div>
-            <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
+            <div className="rounded-xl border border-violet-100 bg-gradient-to-br from-violet-50 to-white p-3">
               <p className="font-bold text-slate-700">👨‍👩‍👦 ผู้ปกครอง</p>
               <p>โทร: 0898765432</p>
               <p>Pass: password123</p>

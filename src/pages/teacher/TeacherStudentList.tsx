@@ -3,23 +3,29 @@ import { User } from '@/lib/types';
 import { Users, Search, Filter, Phone, Mail, FileText, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-
-const MOCK_STUDENTS = [
-  { id: '65001', name: 'เด็กชาย สมชาย รักเรียน', nickname: 'ชาย', class: 'ม.1/1', number: 1, phone: '081-111-1111', parent: 'นาย สมศักดิ์ รักเรียน', address: '123 ถ.สุขุมวิท กรุงเทพฯ' },
-  { id: '65002', name: 'เด็กหญิง สมหญิง จริงใจ', nickname: 'หญิง', class: 'ม.1/1', number: 2, phone: '082-222-2222', parent: 'นาง สมใจ จริงใจ', address: '456 ถ.ลาดพร้าว กรุงเทพฯ' },
-  { id: '65003', name: 'เด็กชาย เก่งกาจ สามารถ', nickname: 'เก่ง', class: 'ม.1/1', number: 3, phone: '083-333-3333', parent: 'นาย สามารถ สามารถ', address: '789 ถ.พหลโยธิน กรุงเทพฯ' },
-];
+import { useSchoolData } from '@/lib/useSchoolData';
 
 export function TeacherStudentList({ user, viewType = 'list' }: { user: User, viewType?: 'list' | 'info' | 'parent' }) {
+  const { users } = useSchoolData();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStudent, setSelectedStudent] = useState<any>(null);
 
-  const filtered = MOCK_STUDENTS.filter(s => s.name.includes(searchTerm) || s.id.includes(searchTerm));
+  const students = users.filter(candidate => candidate.role === 'student' && candidate.studentId && (!user.advisoryClass || candidate.class === user.advisoryClass)).map(student => ({
+    ...student,
+    id: student.studentId!,
+    number: student.studentNumber || '-',
+    phone: student.phone || '-',
+    parent: users.filter(parent => parent.role === 'parent' && student.parentIds?.includes(parent.id)).map(parent => parent.name).join(', ') || 'ยังไม่ผูก',
+    parentPhone: users.find(parent => parent.role === 'parent' && student.parentIds?.includes(parent.id))?.phone || '-',
+    address: student.address || 'ไม่ระบุที่อยู่'
+  }));
+  const filtered = students.filter(student => student.name.includes(searchTerm) || student.id.includes(searchTerm));
 
   const renderTitle = () => {
-    if (viewType === 'list') return 'รายชื่อนักเรียน (ม.1/1)';
-    if (viewType === 'info') return 'ข้อมูลนักเรียน (ม.1/1)';
-    return 'ข้อมูลผู้ปกครอง (ม.1/1)';
+    const classLabel = user.advisoryClass ? ` (${user.advisoryClass})` : '';
+    if (viewType === 'list') return `รายชื่อนักเรียน${classLabel}`;
+    if (viewType === 'info') return `ข้อมูลนักเรียน${classLabel}`;
+    return `ข้อมูลผู้ปกครอง${classLabel}`;
   };
 
   const renderIcon = () => {
@@ -87,7 +93,7 @@ export function TeacherStudentList({ user, viewType = 'list' }: { user: User, vi
               </div>
               <div>
                 <p className="text-xs text-slate-500 font-bold mb-1">เบอร์โทรศัพท์ (ผู้ปกครอง)</p>
-                <p className="text-sm font-medium text-blue-600">{selectedStudent.phone}</p>
+                <p className="text-sm font-medium text-blue-600">{selectedStudent.parentPhone}</p>
               </div>
             </div>
           </div>
@@ -128,7 +134,7 @@ export function TeacherStudentList({ user, viewType = 'list' }: { user: User, vi
             onClick={() => setSelectedStudent(student)}
             className="p-5 border border-slate-100 rounded-2xl bg-white hover:border-blue-300 hover:shadow-md cursor-pointer transition-all flex items-center gap-4 group"
           >
-            <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center text-xl text-slate-300 flex-shrink-0 group-hover:bg-blue-50 group-hover:text-blue-500 transition-colors">
+            <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center text-xl text-slate-300 shrink-0 group-hover:bg-blue-50 group-hover:text-blue-500 transition-colors">
               👤
             </div>
             <div className="flex-1 overflow-hidden">

@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CreditCard, TrendingUp, TrendingDown, DollarSign, Search, Filter, Plus, Edit, CheckCircle, XCircle, AlertCircle, Trash2, FileSpreadsheet, Download, BarChart2, Users } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
+import { useSchoolData } from '@/lib/useSchoolData';
+import { readLocalData, writeLocalData } from '@/lib/localData';
 
 const MOCK_TUITION_FEES = [
   { id: 1, groupName: 'กลุ่มค่าเทอมปกติ (ม.1)', term: '1/2568', amount: 2500, deadline: '2025-06-30', studentsCount: 120 },
@@ -59,32 +61,37 @@ export function AdminFinanceSystem() {
 }
 
 function FinanceDashboard() {
+  const payments = readLocalData<typeof MOCK_STUDENT_PAYMENTS>('sw-school:finance-payments', MOCK_STUDENT_PAYMENTS);
+  const paidTotal = payments.filter(payment => payment.status === 'paid').reduce((sum, payment) => sum + payment.amount, 0);
+  const unpaidTotal = payments.filter(payment => payment.status === 'unpaid').reduce((sum, payment) => sum + payment.amount, 0);
+  const totalAmount = paidTotal + unpaidTotal;
+  const paidPercent = totalAmount ? Math.round(paidTotal / totalAmount * 100) : 0;
   return (
     <>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
          <div className="p-6 border border-slate-200 rounded-2xl bg-white flex flex-col justify-between">
             <div className="flex items-center gap-3 mb-2">
                <div className="p-2 bg-emerald-50 text-emerald-600 rounded-xl"><TrendingUp size={20} /></div>
-               <span className="font-bold text-slate-600">รายรับรวม (เทอม 1/2568)</span>
+              <span className="font-bold text-slate-600">รายรับตามรายการ (เทอม 1/2568)</span>
             </div>
-            <h3 className="text-3xl font-bold text-slate-800">฿ 1,450,000</h3>
-            <p className="text-sm text-emerald-600 mt-2 font-medium">ชำระแล้ว 75%</p>
+            <h3 className="text-3xl font-bold text-slate-800">฿ {paidTotal.toLocaleString()}</h3>
+            <p className="text-sm text-emerald-600 mt-2 font-medium">ชำระแล้ว {paidPercent}%</p>
          </div>
          <div className="p-6 border border-slate-200 rounded-2xl bg-white flex flex-col justify-between">
             <div className="flex items-center gap-3 mb-2">
                <div className="p-2 bg-rose-50 text-rose-600 rounded-xl"><AlertCircle size={20} /></div>
                <span className="font-bold text-slate-600">ค้างชำระ (เทอม 1/2568)</span>
             </div>
-            <h3 className="text-3xl font-bold text-slate-800">฿ 450,000</h3>
-            <p className="text-sm text-rose-500 mt-2 font-medium">ยังไม่ชำระ 25%</p>
+            <h3 className="text-3xl font-bold text-slate-800">฿ {unpaidTotal.toLocaleString()}</h3>
+            <p className="text-sm text-rose-500 mt-2 font-medium">ยังไม่ชำระ {100 - paidPercent}%</p>
          </div>
          <div className="p-6 border border-slate-200 rounded-2xl bg-white flex flex-col justify-between">
             <div className="flex items-center gap-3 mb-2">
                <div className="p-2 bg-blue-50 text-blue-600 rounded-xl"><TrendingDown size={20} /></div>
                <span className="font-bold text-slate-600">รายจ่ายรวม (เดือนนี้)</span>
             </div>
-            <h3 className="text-3xl font-bold text-slate-800">฿ 32,450</h3>
-            <p className="text-sm text-slate-400 mt-2 font-medium">อัปเดตล่าสุด: วันนี้</p>
+            <h3 className="text-3xl font-bold text-slate-800">-</h3>
+            <p className="text-sm text-slate-400 mt-2 font-medium">ยังไม่มีข้อมูลรายจ่าย</p>
          </div>
       </div>
     </>
@@ -92,25 +99,34 @@ function FinanceDashboard() {
 }
 
 function ManageFees() {
+  const { users } = useSchoolData();
+  const students = users.filter(user => user.role === 'student');
+  const countStudents = (groupName: string) => {
+    if (groupName.includes('ม.1')) return students.filter(student => student.class?.startsWith('ม.1/')).length;
+    if (groupName.includes('EP')) return students.filter(student => student.studentType === 'EP').length;
+    if (groupName.includes('ทุน')) return students.filter(student => student.studentType?.includes('ทุน')).length;
+    return 0;
+  };
+
   const handleAddFee = () => {
     Swal.fire({
       title: 'กำหนดค่าธรรมเนียมการศึกษา',
       html: `
         <div class="text-left mb-4">
           <label class="block text-sm font-medium text-slate-700 mb-1">ปีการศึกษา/ภาคเรียน</label>
-          <input class="swal2-input !w-full !m-0" placeholder="เช่น 1/2568">
+          <input class="swal2-input w-full! m-0!" placeholder="เช่น 1/2568">
         </div>
         <div class="text-left mb-4">
           <label class="block text-sm font-medium text-slate-700 mb-1">ชื่อกลุ่มค่าธรรมเนียม</label>
-          <input type="text" class="swal2-input !w-full !m-0" placeholder="เช่น ค่าเทอม EP, กลุ่มนักเรียนทุน">
+          <input type="text" class="swal2-input w-full! m-0!" placeholder="เช่น ค่าเทอม EP, กลุ่มนักเรียนทุน">
         </div>
         <div class="text-left mb-4">
           <label class="block text-sm font-medium text-slate-700 mb-1">จำนวนเงิน (บาท)</label>
-          <input type="number" class="swal2-input !w-full !m-0" placeholder="เช่น 2500">
+          <input type="number" class="swal2-input w-full! m-0!" placeholder="เช่น 2500">
         </div>
         <div class="text-left mb-2">
           <label class="block text-sm font-medium text-slate-700 mb-1">วันครบกำหนดชำระ</label>
-          <input type="date" class="swal2-input !w-full !m-0">
+          <input type="date" class="swal2-input w-full! m-0!">
         </div>
       `,
       focusConfirm: false,
@@ -149,7 +165,7 @@ function ManageFees() {
             {MOCK_TUITION_FEES.map((fee) => (
               <tr key={fee.id} className="bg-white border-b border-slate-100 hover:bg-slate-50">
                 <td className="px-6 py-4 font-medium text-slate-900">{fee.term}</td>
-                <td className="px-6 py-4 font-bold text-slate-700">{fee.groupName}</td><td className="px-6 py-4 text-center"><span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-md text-xs font-bold">{fee.studentsCount} คน</span></td>
+                <td className="px-6 py-4 font-bold text-slate-700">{fee.groupName}</td><td className="px-6 py-4 text-center"><span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-md text-xs font-bold">{countStudents(fee.groupName)} คน</span></td>
                 <td className="px-6 py-4 text-right font-bold text-blue-600">{(fee.amount).toLocaleString()}</td>
                 <td className="px-6 py-4 text-center">{fee.deadline}</td>
                 <td className="px-6 py-4 text-right">
@@ -169,8 +185,18 @@ function ManageFees() {
 }
 
 function ManagePayments() {
+  const { users } = useSchoolData();
   const [searchTerm, setSearchTerm] = useState('');
-  const [payments, setPayments] = useState(MOCK_STUDENT_PAYMENTS);
+  const [payments, setPayments] = useState(() => readLocalData('sw-school:finance-payments', MOCK_STUDENT_PAYMENTS));
+
+  useEffect(() => {
+    writeLocalData('sw-school:finance-payments', payments);
+  }, [payments]);
+
+  const currentPayments = payments.map(payment => {
+    const student = users.find(user => user.role === 'student' && user.studentId === payment.studentId);
+    return { ...payment, name: student?.name || 'ไม่พบนักเรียนในทะเบียน', class: student?.class || 'ไม่ระบุห้อง' };
+  });
 
   const togglePaymentStatus = (id: number, currentStatus: string) => {
     if (currentStatus === 'paid') {
@@ -200,7 +226,7 @@ function ManagePayments() {
     }
   };
 
-  const filtered = payments.filter(p => p.name.includes(searchTerm) || p.studentId.includes(searchTerm));
+  const filtered = currentPayments.filter(p => p.name.includes(searchTerm) || p.studentId.includes(searchTerm));
 
   return (
     <div className="space-y-6">
@@ -208,20 +234,20 @@ function ManagePayments() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center">
           <span className="text-slate-500 text-sm font-medium mb-1">ทั้งหมด</span>
-          <span className="text-2xl font-bold text-slate-800">{payments.length}</span>
+          <span className="text-2xl font-bold text-slate-800">{currentPayments.length}</span>
         </div>
         <div className="bg-white p-4 rounded-xl border border-emerald-200 shadow-sm flex flex-col items-center justify-center">
           <span className="text-emerald-600 text-sm font-medium mb-1">ชำระแล้ว</span>
-          <span className="text-2xl font-bold text-emerald-700">{payments.filter(p => p.status === 'paid').length}</span>
+          <span className="text-2xl font-bold text-emerald-700">{currentPayments.filter(p => p.status === 'paid').length}</span>
         </div>
         <div className="bg-white p-4 rounded-xl border border-rose-200 shadow-sm flex flex-col items-center justify-center">
           <span className="text-rose-600 text-sm font-medium mb-1">ค้างชำระ</span>
-          <span className="text-2xl font-bold text-rose-700">{payments.filter(p => p.status === 'unpaid').length}</span>
+          <span className="text-2xl font-bold text-rose-700">{currentPayments.filter(p => p.status === 'unpaid').length}</span>
         </div>
         <div className="bg-white p-4 rounded-xl border border-blue-200 shadow-sm flex flex-col items-center justify-center">
           <span className="text-blue-600 text-sm font-medium mb-1">ยอดรวมชำระแล้ว (บาท)</span>
           <span className="text-2xl font-bold text-blue-700">
-            {payments.filter(p => p.status === 'paid').reduce((sum, p) => sum + p.amount, 0).toLocaleString()}
+            {currentPayments.filter(p => p.status === 'paid').reduce((sum, p) => sum + p.amount, 0).toLocaleString()}
           </span>
         </div>
       </div>

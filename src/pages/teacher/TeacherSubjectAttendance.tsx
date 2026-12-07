@@ -4,41 +4,45 @@ import { BookOpen, Search, CheckCircle, XCircle, AlertCircle, Clock, Save, Filte
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
-
-const MOCK_SUBJECTS = [
-  { id: 'MATH101', name: 'ค21101 คณิตศาสตร์', class: 'ม.1/1' },
-  { id: 'MATH102', name: 'ค21101 คณิตศาสตร์', class: 'ม.1/2' },
-  { id: 'MATH103', name: 'ค21101 คณิตศาสตร์', class: 'ม.1/3' },
-];
-
-const MOCK_STUDENTS = [
-  { id: '65001', name: 'ด.ช. สมชาย รักเรียน', number: 1, status: 'present' },
-  { id: '65002', name: 'ด.ญ. สมหญิง จริงใจ', number: 2, status: 'present' },
-  { id: '65003', name: 'ด.ช. เก่งกาจ สามารถ', number: 3, status: 'absent' },
-  { id: '65004', name: 'ด.ญ. มาลี สวยงาม', number: 4, status: 'leave' },
-  { id: '65005', name: 'ด.ช. วิชา สมาร์ท', number: 5, status: 'late' },
-];
-
-const MOCK_SUMMARY = [
-  { id: '65001', name: 'ด.ช. สมชาย รักเรียน', number: 1, present: 18, absent: 0, leave: 1, late: 1, total: 20 },
-  { id: '65002', name: 'ด.ญ. สมหญิง จริงใจ', number: 2, present: 20, absent: 0, leave: 0, late: 0, total: 20 },
-  { id: '65003', name: 'ด.ช. เก่งกาจ สามารถ', number: 3, present: 15, absent: 3, leave: 1, late: 1, total: 20 },
-  { id: '65004', name: 'ด.ญ. มาลี สวยงาม', number: 4, present: 17, absent: 0, leave: 3, late: 0, total: 20 },
-  { id: '65005', name: 'ด.ช. วิชา สมาร์ท', number: 5, present: 16, absent: 1, leave: 0, late: 3, total: 20 },
-];
+import { useSchoolData } from '@/lib/useSchoolData';
+import { recordAttendance, useAttendanceSnapshot } from '@/lib/attendanceStore';
+import { readLocalData } from '@/lib/localData';
 
 export function TeacherSubjectAttendance({ user }: { user: User }) {
+  const { users } = useSchoolData();
+  const attendance = useAttendanceSnapshot();
   const [activeTab, setActiveTab] = useState<'record' | 'summary'>('record');
   const [selectedSubject, setSelectedSubject] = useState<string>('');
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [students, setStudents] = useState(MOCK_STUDENTS);
+  const schedules = readLocalData<Array<{ subject: string; className: string; teacher: string }>>('sw-school:schedules', []);
+  const subjects = Array.from(new Map(schedules.filter(item => !user.advisoryClass || item.className === user.advisoryClass).map(item => {
+    const id = `${item.subject}:${item.className}`;
+    return [id, { id, name: item.subject, class: item.className }];
+  })).values());
+  const selectedSubjectData = subjects.find(subject => subject.id === selectedSubject);
+  const roster = users.filter(student => student.role === 'student' && student.studentId && selectedSubjectData?.class === student.class);
+  const subjectRecords = attendance.filter(record => record.source === 'subject' && record.subjectId === selectedSubject);
+  const students = roster.map((student, index) => ({
+    id: student.id,
+    name: student.name,
+    number: student.studentNumber || String(index + 1),
+    status: subjectRecords.find(record => record.date === date && record.studentId === student.id)?.status || 'pending'
+  }));
+  const summaryRows = roster.map((student, index) => {
+    const records = subjectRecords.filter(record => record.studentId === student.id);
+    const present = records.filter(record => record.status === 'present').length;
+    const late = records.filter(record => record.status === 'late').length;
+    const absent = records.filter(record => record.status === 'absent').length;
+    const leave = records.filter(record => record.status === 'leave').length;
+    return { id: student.id, name: student.name, number: student.studentNumber || String(index + 1), present, late, absent, leave, total: records.length };
+  });
 
   const handleStatusChange = (id: string, newStatus: string) => {
-    setStudents(students.map(s => s.id === id ? { ...s, status: newStatus } : s));
+    recordAttendance([{ studentId: id, date, status: newStatus as 'present' | 'late' | 'absent' | 'leave', source: 'subject', subjectId: selectedSubject }]);
   };
 
   const markAllPresent = () => {
-    setStudents(students.map(s => ({ ...s, status: 'present' })));
+    recordAttendance(students.map(student => ({ studentId: student.id, date, status: 'present' as const, source: 'subject' as const, subjectId: selectedSubject })));
   };
 
   const handleSave = () => {
@@ -83,7 +87,7 @@ export function TeacherSubjectAttendance({ user }: { user: User }) {
       <div className="flex flex-wrap gap-2 mb-8 bg-slate-50 p-2 rounded-2xl border border-slate-100">
         <button
           onClick={() => setActiveTab('record')}
-          className={`px-4 py-2.5 text-sm font-bold rounded-xl transition-all flex items-center gap-2 flex-1 justify-center min-w-[140px] ${
+          className={`px-4 py-2.5 text-sm font-bold rounded-xl transition-all flex items-center gap-2 flex-1 justify-center min-w-35 ${
             activeTab === 'record' 
               ? 'bg-blue-600 text-white shadow-md' 
               : 'text-slate-500 hover:bg-slate-200 border border-transparent'
@@ -93,7 +97,7 @@ export function TeacherSubjectAttendance({ user }: { user: User }) {
         </button>
         <button
           onClick={() => setActiveTab('summary')}
-          className={`px-4 py-2.5 text-sm font-bold rounded-xl transition-all flex items-center gap-2 flex-1 justify-center min-w-[140px] ${
+          className={`px-4 py-2.5 text-sm font-bold rounded-xl transition-all flex items-center gap-2 flex-1 justify-center min-w-35 ${
             activeTab === 'summary' 
               ? 'bg-blue-600 text-white shadow-md' 
               : 'text-slate-500 hover:bg-slate-200 border border-transparent'
@@ -106,7 +110,7 @@ export function TeacherSubjectAttendance({ user }: { user: User }) {
       <div className="mb-8">
         <label className="text-sm font-bold text-slate-700 mb-2 block">เลือกรายวิชาและห้องเรียน</label>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {MOCK_SUBJECTS.map((sub) => (
+          {subjects.map((sub) => (
             <div 
               key={sub.id} 
               onClick={() => setSelectedSubject(sub.id)}
@@ -157,7 +161,7 @@ export function TeacherSubjectAttendance({ user }: { user: User }) {
               </div>
 
               <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-sm text-left text-slate-600 min-w-[600px]">
+                <table className="w-full text-sm text-left text-slate-600 min-w-150">
                   <thead className="text-xs text-slate-700 uppercase bg-slate-50 border-b border-slate-200">
                     <tr>
                       <th className="px-4 py-3 font-bold w-16 text-center">เลขที่</th>
@@ -194,7 +198,7 @@ export function TeacherSubjectAttendance({ user }: { user: User }) {
           ) : (
             <>
               <div className="flex justify-between items-center mb-4">
-                <h3 className="font-bold text-slate-700">สรุปเวลาเรียนสะสม ({MOCK_SUBJECTS.find(s => s.id === selectedSubject)?.class})</h3>
+                <h3 className="font-bold text-slate-700">สรุปเวลาเรียนสะสม ({selectedSubjectData?.class})</h3>
                 <div className="relative w-full md:w-64">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                   <Input placeholder="ค้นหานักเรียน..." className="pl-10 h-9 bg-slate-50 text-sm" />
@@ -202,7 +206,7 @@ export function TeacherSubjectAttendance({ user }: { user: User }) {
               </div>
               
               <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-sm text-left text-slate-600 min-w-[600px]">
+                <table className="w-full text-sm text-left text-slate-600 min-w-150">
                   <thead className="text-xs text-slate-700 uppercase bg-slate-50 border-b border-slate-200">
                     <tr>
                       <th className="px-4 py-3 font-bold w-16 text-center">เลขที่</th>
@@ -216,7 +220,7 @@ export function TeacherSubjectAttendance({ user }: { user: User }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {MOCK_SUMMARY.map(student => {
+                    {summaryRows.map(student => {
                       const percent = Math.round(((student.present + student.late) / student.total) * 100);
                       const percentColor = percent >= 80 ? 'text-emerald-600 font-bold' : 'text-rose-600 font-bold';
                       

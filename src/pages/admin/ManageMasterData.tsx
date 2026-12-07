@@ -2,60 +2,29 @@ import React, { useState } from 'react';
 import { Database, Plus, Edit, Trash2, ArrowUp, ArrowDown, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import Swal from 'sweetalert2';
-
-type MasterItem = { id: number, name: string, status: boolean };
-
-const initialStudentLeaves: MasterItem[] = [
-  { id: 1, name: 'ลาป่วย', status: true },
-  { id: 2, name: 'ลากิจส่วนตัว', status: true },
-];
-
-const initialStaffLeaves: MasterItem[] = [
-  { id: 1, name: 'ลาป่วย', status: true },
-  { id: 2, name: 'ลากิจส่วนตัว', status: true },
-  { id: 3, name: 'ลาคลอดบุตร', status: true },
-  { id: 4, name: 'ลาพักผ่อน', status: true },
-];
-
-const initialStudentStatus: MasterItem[] = [
-  { id: 1, name: 'กำลังศึกษา', status: true },
-  { id: 2, name: 'จบการศึกษา', status: true },
-  { id: 3, name: 'ลาออก', status: true },
-  { id: 4, name: 'ย้ายสถานศึกษา', status: true },
-  { id: 5, name: 'พักการเรียน', status: true },
-];
-
-const initialStaffStatus: MasterItem[] = [
-  { id: 1, name: 'ปฏิบัติงานปกติ', status: true },
-  { id: 2, name: 'ลาศึกษาต่อ', status: true },
-  { id: 3, name: 'ลาออก', status: true },
-  { id: 4, name: 'เกษียณอายุ', status: true },
-  { id: 5, name: 'ย้ายสถานศึกษา', status: true },
-];
+import { useSchoolData } from '@/lib/useSchoolData';
+import { updateMasterData } from '@/lib/schoolStore';
 
 export function AdminManageMasterData() {
   const [activeTab, setActiveTab] = useState<'studentLeave' | 'staffLeave' | 'studentStatus' | 'staffStatus'>('studentLeave');
 
-  const [studentLeaves, setStudentLeaves] = useState(initialStudentLeaves);
-  const [staffLeaves, setStaffLeaves] = useState(initialStaffLeaves);
-  const [studentStatus, setStudentStatus] = useState(initialStudentStatus);
-  const [staffStatus, setStaffStatus] = useState(initialStaffStatus);
+  const { masterData } = useSchoolData();
 
   const getCurrentData = () => {
     switch (activeTab) {
-      case 'studentLeave': return studentLeaves;
-      case 'staffLeave': return staffLeaves;
-      case 'studentStatus': return studentStatus;
-      case 'staffStatus': return staffStatus;
+      case 'studentLeave': return masterData.studentLeaveTypes;
+      case 'staffLeave': return masterData.staffLeaveTypes;
+      case 'studentStatus': return masterData.studentStatuses;
+      case 'staffStatus': return masterData.staffStatuses;
     }
   };
 
-  const setCurrentData = (newData: MasterItem[]) => {
+  const setCurrentData = (newData: typeof masterData.studentLeaveTypes) => {
     switch (activeTab) {
-      case 'studentLeave': setStudentLeaves(newData); break;
-      case 'staffLeave': setStaffLeaves(newData); break;
-      case 'studentStatus': setStudentStatus(newData); break;
-      case 'staffStatus': setStaffStatus(newData); break;
+      case 'studentLeave': updateMasterData('studentLeaveTypes', newData); break;
+      case 'staffLeave': updateMasterData('staffLeaveTypes', newData); break;
+      case 'studentStatus': updateMasterData('studentStatuses', newData); break;
+      case 'staffStatus': updateMasterData('staffStatuses', newData); break;
     }
   };
 
@@ -68,9 +37,9 @@ export function AdminManageMasterData() {
     }
   };
 
-  const toggleStatus = (id: number) => {
+  const toggleStatus = (id: string) => {
     const data = getCurrentData();
-    setCurrentData(data.map(item => item.id === id ? { ...item, status: !item.status } : item));
+    setCurrentData(data.map(item => item.id === id ? { ...item, active: !item.active } : item));
   };
 
   const handleAdd = () => {
@@ -88,13 +57,13 @@ export function AdminManageMasterData() {
     }).then((result) => {
       if (result.isConfirmed) {
         const data = getCurrentData();
-        setCurrentData([...data, { id: Date.now(), name: result.value, status: true }]);
+        setCurrentData([...data, { id: crypto.randomUUID(), name: result.value.trim(), active: true }]);
         Swal.fire('สำเร็จ', 'เพิ่มข้อมูลเรียบร้อยแล้ว', 'success');
       }
     });
   };
 
-  const handleEdit = (item: MasterItem) => {
+  const handleEdit = (item: (typeof masterData.studentLeaveTypes)[number]) => {
     Swal.fire({
       title: `แก้ไข${getTitle()}`,
       input: 'text',
@@ -109,13 +78,13 @@ export function AdminManageMasterData() {
     }).then((result) => {
       if (result.isConfirmed) {
         const data = getCurrentData();
-        setCurrentData(data.map(d => d.id === item.id ? { ...d, name: result.value } : d));
+        setCurrentData(data.map(d => d.id === item.id ? { ...d, name: result.value.trim() } : d));
         Swal.fire('สำเร็จ', 'แก้ไขข้อมูลเรียบร้อยแล้ว', 'success');
       }
     });
   };
 
-  const handleDelete = (id: number) => {
+  const handleDelete = (id: string) => {
     Swal.fire({
       title: 'ลบข้อมูล?',
       text: "คุณต้องการลบรายการนี้ใช่หรือไม่",

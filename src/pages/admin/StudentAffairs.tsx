@@ -2,16 +2,16 @@ import { useEffect, useState } from 'react';
 import { Activity, Award, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { mockUsers } from '@/lib/data';
 import { readLocalData, writeLocalData } from '@/lib/localData';
-import { User } from '@/lib/types';
+import { useSchoolData } from '@/lib/useSchoolData';
 import Swal from 'sweetalert2';
 
 type BehaviorRecord = { id: string; studentId: string; points: number; reason: string; createdAt: string; by: string };
 const STORAGE_KEY = 'sw-school:student-behavior';
-const students = mockUsers.filter((user): user is User & { studentId: string } => user.role === 'student' && Boolean(user.studentId));
 
 export function AdminStudentAffairs() {
+  const { users } = useSchoolData();
+  const students = users.filter(user => user.role === 'student' && user.studentId);
   const [records, setRecords] = useState(() => readLocalData<BehaviorRecord[]>(STORAGE_KEY, []));
   const [search, setSearch] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState(students[0]?.id || '');

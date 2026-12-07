@@ -2,30 +2,34 @@ import React, { useState } from 'react';
 import { User } from '@/lib/types';
 import { ArrowLeft, MessageCircle, Phone, Send, Search } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-
-const MOCK_CONTACTS = [
-  { id: 1, name: 'นาง สมศรี สวยงาม', relation: 'ผู้ปกครอง ด.ญ. มาลี สวยงาม', unread: 0 },
-  { id: 2, name: 'นาย วิชา สมาร์ท', relation: 'ผู้ปกครอง ด.ช. เก่งกาจ สมาร์ท', unread: 2 },
-  { id: 3, name: 'นาง นงลักษณ์ ใจดี', relation: 'ผู้ปกครอง ด.ช. สมชาย ใจดี', unread: 0 },
-];
+import { useSchoolData } from '@/lib/useSchoolData';
+import { appendConversationMessage, ChatMessage, getConversation } from '@/lib/chatStore';
 
 export function TeacherChat({ user }: { user: User }) {
-  const [activeContact, setActiveContact] = useState<(typeof MOCK_CONTACTS)[number] | null>(null);
-  const [messages, setMessages] = useState([
-    { id: 1, text: 'สวัสดีค่ะคุณแม่ น้องมาลีมีอาการปวดหัวนิดหน่อยตอนบ่าย ครูเลยให้ไปพักที่ห้องพยาบาลนะคะ', sender: 'teacher', time: '14:30' },
-    { id: 2, text: 'รับทราบค่ะครู ตอนนี้น้องอาการดีขึ้นไหมคะ?', sender: 'parent', time: '14:35' },
-    { id: 3, text: 'ดีขึ้นแล้วค่ะ ทานยาแล้วหลับไปพักนึง ตอนนี้ตื่นแล้วค่ะ เดี๋ยวตอนเย็นคุณแม่มารับตามปกติได้เลยค่ะ', sender: 'teacher', time: '14:40' },
-  ]);
+  const { users } = useSchoolData();
+  const students = users.filter(student => student.role === 'student' && (!user.advisoryClass || student.class === user.advisoryClass));
+  const contacts = users.filter(parent => parent.role === 'parent' && students.some(student => student.parentIds?.includes(parent.id))).map(parent => ({
+    id: parent.id,
+    name: parent.name,
+    phone: parent.phone,
+    childrenNames: students.filter(student => student.parentIds?.includes(parent.id)).map(student => student.name),
+    relation: students.filter(student => student.parentIds?.includes(parent.id)).map(student => `${student.name} (${student.class || 'ไม่ระบุห้อง'})`).join(', '),
+    unread: 0
+  }));
+  const [activeContact, setActiveContact] = useState<(typeof contacts)[number] | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
-  const filteredContacts = MOCK_CONTACTS.filter(contact =>
+  const filteredContacts = contacts.filter(contact =>
     `${contact.name} ${contact.relation}`.toLowerCase().includes(search.trim().toLowerCase())
   );
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || !activeContact) return;
-    setMessages([...messages, { id: Date.now(), text: input, sender: 'teacher', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
+    const message: ChatMessage = { id: crypto.randomUUID(), text: input.trim(), sender: 'teacher', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+    appendConversationMessage(user.id, activeContact.id, message);
+    setMessages(current => [...current, message]);
     setInput('');
   };
 
@@ -51,11 +55,11 @@ export function TeacherChat({ user }: { user: User }) {
           {filteredContacts.map((contact) => (
             <button
               key={contact.id}
-              onClick={() => setActiveContact(contact)}
+              onClick={() => { setActiveContact(contact); setMessages(getConversation(user.id, contact.id)); }}
               className={`w-full text-left p-4 flex items-center gap-3 border-b border-slate-100 transition-colors ${activeContact?.id === contact.id ? 'bg-emerald-50' : 'hover:bg-slate-100'}`}
             >
               <div className="w-10 h-10 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center font-bold">
-                {contact.name.substring(4, 5)}
+                {contact.name.charAt(0)}
               </div>
               <div className="flex-1 overflow-hidden">
                 <div className="flex justify-between items-center">

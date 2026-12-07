@@ -4,25 +4,22 @@ import { Heart, Search, CheckCircle, XCircle, AlertCircle, Save } from 'lucide-r
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
-
-const MOCK_STUDENTS = [
-  { id: '65001', name: 'ด.ช. สมชาย รักเรียน', number: 1, status: 'present' },
-  { id: '65002', name: 'ด.ญ. สมหญิง จริงใจ', number: 2, status: 'present' },
-  { id: '65003', name: 'ด.ช. เก่งกาจ สามารถ', number: 3, status: 'absent' },
-  { id: '65004', name: 'ด.ญ. มาลี สวยงาม', number: 4, status: 'leave' },
-  { id: '65005', name: 'ด.ช. วิชา สมาร์ท', number: 5, status: 'present' },
-];
+import { useSchoolData } from '@/lib/useSchoolData';
+import { recordAttendance, useAttendanceSnapshot } from '@/lib/attendanceStore';
 
 export function TeacherPrayerAttendance({ user }: { user: User }) {
+  const { users } = useSchoolData();
+  const attendance = useAttendanceSnapshot();
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [students, setStudents] = useState(MOCK_STUDENTS);
+  const roster = users.filter(student => student.role === 'student' && student.studentId && (!user.advisoryClass || student.class === user.advisoryClass));
+  const students = roster.map((student, index) => ({ id: student.id, name: student.name, number: student.studentNumber || String(index + 1), status: attendance.find(record => record.studentId === student.id && record.date === date && record.source === 'subject' && record.subjectId === 'prayer')?.status || 'pending' }));
 
   const handleStatusChange = (id: string, newStatus: string) => {
-    setStudents(students.map(s => s.id === id ? { ...s, status: newStatus } : s));
+    recordAttendance([{ studentId: id, date, status: newStatus as 'present' | 'absent' | 'leave', source: 'subject', subjectId: 'prayer' }]);
   };
 
   const markAllPresent = () => {
-    setStudents(students.map(s => ({ ...s, status: 'present' })));
+    recordAttendance(students.map(student => ({ studentId: student.id, date, status: 'present' as const, source: 'subject' as const, subjectId: 'prayer' })));
   };
 
   const handleSave = () => {
@@ -87,7 +84,7 @@ export function TeacherPrayerAttendance({ user }: { user: User }) {
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-slate-200">
-        <table className="w-full text-sm text-left text-slate-600 min-w-[600px]">
+        <table className="w-full text-sm text-left text-slate-600 min-w-150">
           <thead className="text-xs text-slate-700 uppercase bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="px-4 py-3 font-bold w-16 text-center">เลขที่</th>

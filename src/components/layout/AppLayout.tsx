@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { User } from '@/lib/types';
 import { readLocalData } from '@/lib/localData';
+import { getUsersByRole } from '@/lib/schoolStore';
 import { Button } from '@/components/ui/Button';
 import { WelcomePopup } from '@/components/WelcomePopup';
 import { ArrowLeft, MessageSquare,
@@ -27,6 +28,22 @@ type MenuItem = {
   label: string;
   icon?: any;
   isHeader?: boolean;
+};
+
+const mobileNavLabels: Record<string, string> = {
+  Dashboard: 'หน้าหลัก',
+  'จัดการนักเรียน': 'นักเรียน',
+  'จัดการตารางเรียน/สอน': 'ตาราง',
+  'ระบบการเงิน': 'การเงิน',
+  'ตารางสอน': 'ตาราง',
+  'เช็คชื่อ': 'เช็คชื่อ',
+  'แชทกับผู้ปกครอง': 'แชท',
+  'ตารางเรียน': 'ตาราง',
+  'การบ้าน': 'การบ้าน',
+  'ผลการเรียน': 'เกรด',
+  'ข้อมูลบุตร': 'บุตร',
+  'การมาเรียน': 'มาเรียน',
+  'แชทกับครูที่ปรึกษา': 'แชท',
 };
 
 const getMenuItems = (role: string): MenuItem[] => {
@@ -160,6 +177,24 @@ const getMenuItems = (role: string): MenuItem[] => {
   return [commonDashboard];
 };
 
+const getMobileNavItems = (role: string): MenuItem[] => {
+  const menuItems = getMenuItems(role);
+  const shortcuts: Record<string, string[]> = {
+    admin: ['จัดการนักเรียน', 'จัดการตารางเรียน/สอน', 'ระบบการเงิน'],
+    teacher: ['ตารางสอน', 'เช็คชื่อ', 'แชทกับผู้ปกครอง'],
+    student: ['ตารางเรียน', 'การบ้าน', 'ผลการเรียน'],
+    parent: ['ข้อมูลบุตร', 'การมาเรียน', 'แชทกับครูที่ปรึกษา'],
+  };
+
+  return [
+    { label: 'Dashboard', icon: Home },
+    ...(shortcuts[role] || []).flatMap(label => {
+      const item = menuItems.find(menuItem => !menuItem.isHeader && menuItem.label === label);
+      return item ? [item] : [];
+    }),
+  ];
+};
+
 export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange, simulatedUser, onSimulateUser }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [schoolLogo, setSchoolLogo] = useState(() => readLocalData<{ logo?: string }>('sw-school:school-info', {}).logo || '');
@@ -199,6 +234,7 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
   };
 
   const menuItems = getMenuItems(user.role);
+  const mobileNavItems = getMobileNavItems(user.role);
 
   
 
@@ -293,9 +329,9 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
                     onChange={(e) => {
                        const role = e.target.value;
                        if (!role) onSimulateUser(null);
-                       else if (role === 'teacher') onSimulateUser({ id: 't1', name: 'ครูสมใจ รักเรียน', role: 'teacher' });
-                       else if (role === 'student') onSimulateUser({ id: 's1', name: 'ด.ช. สมชาย เรียนดี', role: 'student' });
-                       else if (role === 'parent') onSimulateUser({ id: 'p1', name: 'นาย ผู้ปกครอง สมชาย', role: 'parent' });
+                       else if (role === 'teacher') onSimulateUser(getUsersByRole('teacher')[0] || null);
+                       else if (role === 'student') onSimulateUser(getUsersByRole('student')[0] || null);
+                       else if (role === 'parent') onSimulateUser(getUsersByRole('parent')[0] || null);
                     }}
                   >
                     <option value="">(ตัวเอง)</option>
@@ -320,10 +356,19 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
 
         {/* Mobile Bottom Nav */}
         <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex justify-around items-center px-2 z-40" style={{ height: 'calc(4rem + env(safe-area-inset-bottom))', paddingBottom: 'env(safe-area-inset-bottom)' }}>
-          <MobileNavItem icon={<Home size={24} />} label="หน้า" active={currentMenu === 'Dashboard'} onClick={() => handleMenuClick('Dashboard')} />
-          <MobileNavItem icon={<Menu size={24} />} label="เมนูทั้งหมด" active={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)} />
-          <MobileNavItem icon={<Bell size={24} />} label="แจ้งเตือน" />
-          <MobileNavItem icon={<UserIcon size={24} />} label="บัญชี" active={currentMenu === 'ตั้งค่าบัญชี'} onClick={() => handleMenuClick('ตั้งค่าบัญชี')} />
+          {mobileNavItems.map(item => {
+            const Icon = item.icon;
+            return (
+              <MobileNavItem
+                key={item.label}
+                icon={<Icon size={20} />}
+                label={mobileNavLabels[item.label] || item.label}
+                active={currentMenu === item.label}
+                onClick={() => handleMenuClick(item.label)}
+              />
+            );
+          })}
+          <MobileNavItem icon={<Menu size={20} />} label="เมนู" active={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)} />
         </nav>
       </main>
 
@@ -339,7 +384,12 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
           
           <div className="flex-1 overflow-y-auto p-4 pb-24" onClick={e => e.stopPropagation()}>
             <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-              <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => handleMenuClick('ตั้งค่าบัญชี')}
+                className="flex w-full items-center gap-3 text-left"
+                aria-label="เปิดตั้งค่าบัญชี"
+              >
                 <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-200 text-sm font-bold text-emerald-700">
                   {user.avatar ? <img src={user.avatar} alt="" className="h-full w-full object-cover" /> : user.name.charAt(0)}
                 </div>
@@ -347,7 +397,8 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
                   <p className="truncate text-sm font-bold text-slate-800">{user.name}</p>
                   <p className="text-[10px] uppercase tracking-wide text-slate-400">{user.role}</p>
                 </div>
-              </div>
+                <Settings size={18} className="text-slate-400" />
+              </button>
             </div>
 
             {(() => {
@@ -434,9 +485,9 @@ function NavItem({ icon, label, active, onClick }: { icon: React.ReactNode, labe
 
 function MobileNavItem({ icon, label, active, onClick }: { icon: React.ReactNode, label: string, active?: boolean, onClick?: () => void, key?: React.Key }) {
   return (
-    <button onClick={onClick} className={`flex flex-col items-center justify-center space-y-1 w-full h-full ${active ? 'text-emerald-600' : 'text-slate-400 hover:text-slate-800'}`}>
+    <button type="button" onClick={onClick} aria-current={active ? 'page' : undefined} className={`flex min-w-0 flex-col items-center justify-center space-y-1 w-full h-full ${active ? 'text-emerald-600' : 'text-slate-400 hover:text-slate-800'}`}>
       {icon}
-      <span className="text-[10px] font-bold tracking-wide">{label}</span>
+      <span className="max-w-full truncate px-0.5 text-[9px] font-bold tracking-wide sm:text-[10px]">{label}</span>
     </button>
   );
 }

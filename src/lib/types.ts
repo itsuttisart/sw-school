@@ -14,9 +14,30 @@ export interface User {
   subdistrict?: string;
   address?: string;
   studentId?: string; // student
+  teacherId?: string;
+  department?: string;
+  advisoryClass?: string;
+  parentIds?: string[];
+  relationship?: string;
+  status?: string;
+  studentType?: string;
+  studentNumber?: string;
+  addressDetails?: string;
   // Specific fields
   class?: string; // student
   childrenIds?: string[]; // parent
+}
+
+export type MasterDataItem = { id: string; name: string; active: boolean };
+
+export interface SchoolData {
+  users: User[];
+  masterData: {
+    studentLeaveTypes: MasterDataItem[];
+    staffLeaveTypes: MasterDataItem[];
+    studentStatuses: MasterDataItem[];
+    staffStatuses: MasterDataItem[];
+  };
 }
 
 export interface StudentStats {

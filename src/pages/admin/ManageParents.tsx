@@ -3,17 +3,19 @@ import { Search, Plus, Edit, Trash2, Users, Phone, Upload, Filter } from 'lucide
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
-
-const MOCK_PARENTS = [
-  { id: 1, name: 'สมปอง ใจดี', phone: '089-876-5432', childrenCount: 1, childrenNames: ['ด.ช. สมชาย ใจดี (ม.1/1)'], address: '123 ถ.สุขุมวิท กทม.' },
-  { id: 2, name: 'สมศรี รักเรียน', phone: '088-765-4321', childrenCount: 1, childrenNames: ['ด.ญ. สมหญิง รักเรียน (ม.1/1)'], address: '456 ถ.เพชรบุรี กทม.' },
-  { id: 3, name: 'มานี อดทน', phone: '087-654-3210', childrenCount: 2, childrenNames: ['นาย มานะ อดทน (ม.2/3)', 'ด.ช. มีชัย อดทน (ม.1/2)'], address: '789 ถ.ลาดพร้าว กทม.' },
-];
+import { useSchoolData } from '@/lib/useSchoolData';
+import { deleteSchoolUser, saveSchoolUser } from '@/lib/schoolStore';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.2/3', 'ม.3/1', 'ม.3/2', 'ม.4/1', 'ม.5/1', 'ม.6/1'];
 
 export function AdminManageParents() {
-  const [parents, setParents] = useState(MOCK_PARENTS);
+  const { users } = useSchoolData();
+  const students = users.filter(user => user.role === 'student');
+  const parents = users.filter(user => user.role === 'parent').map(user => {
+    const children = students.filter(student => user.childrenIds?.includes(student.id));
+    return { ...user, phone: user.phone || '-', address: user.address || 'ไม่ระบุที่อยู่', childrenCount: children.length, childrenNames: children.map(child => `${child.name} (${child.class || 'ไม่ระบุห้อง'})`) };
+  });
+  const classFilters = ['ทั้งหมด', ...Array.from(new Set([...AVAILABLE_CLASSES.filter(className => className !== 'ทั้งหมด'), ...students.map(student => student.class).filter((value): value is string => Boolean(value))]))];
   const [searchTerm, setSearchTerm] = useState('');
   const [filterClass, setFilterClass] = useState('ทั้งหมด');
 
@@ -42,13 +44,15 @@ export function AdminManageParents() {
     
     const newName = (form.elements.namedItem('p-firstname') as HTMLInputElement).value + ' ' + (form.elements.namedItem('p-lastname') as HTMLInputElement).value;
     const newPhone = (form.elements.namedItem('p-phone') as HTMLInputElement).value;
-    const newAddress = (form.elements.namedItem('p-houseno') as HTMLInputElement).value + ' ' + (form.elements.namedItem('p-province') as HTMLSelectElement).value;
+    const email = (form.elements.namedItem('p-email') as HTMLInputElement).value;
+    const relationship = (form.elements.namedItem('p-relationship') as HTMLSelectElement).value;
+    const newAddress = [(form.elements.namedItem('p-houseno') as HTMLInputElement).value, (form.elements.namedItem('p-province') as HTMLSelectElement).value].filter(Boolean).join(' ');
 
     if (editingParent) {
-      setParents(parents.map(parent => parent.id === editingParent.id ? { ...parent, name: newName, phone: newPhone, address: newAddress } : parent));
+      saveSchoolUser({ ...editingParent, name: newName, phone: newPhone, email, relationship, address: newAddress });
       Swal.fire('สำเร็จ', 'แก้ไขข้อมูลผู้ปกครองเรียบร้อยแล้ว', 'success');
     } else {
-      setParents([...parents, { id: Date.now(), childrenCount: 0, childrenNames: ['- (ยังไม่ได้ผูกข้อมูลบุตร)'], name: newName, phone: newPhone, address: newAddress }]);
+      saveSchoolUser({ id: `parent-${Date.now()}`, role: 'parent', name: newName, phone: newPhone, email, address: newAddress, childrenIds: [], relationship });
       Swal.fire('สำเร็จ', 'เพิ่มข้อมูลผู้ปกครองเรียบร้อยแล้ว', 'success');
     }
     setIsModalOpen(false);
@@ -94,7 +98,7 @@ export function AdminManageParents() {
     });
   };
 
-  const handleDelete = (id: number) => {
+  const handleDelete = (id: string) => {
     Swal.fire({
       title: 'ลบข้อมูลผู้ปกครอง?',
       text: "คุณต้องการลบข้อมูลผู้ปกครองท่านนี้ใช่หรือไม่",
@@ -104,7 +108,7 @@ export function AdminManageParents() {
       confirmButtonText: 'ลบข้อมูล'
     }).then((result) => {
       if (result.isConfirmed) {
-        setParents(parents.filter(p => p.id !== id));
+        deleteSchoolUser(id);
         Swal.fire('ลบสำเร็จ!', '', 'success');
       }
     });
@@ -139,14 +143,14 @@ export function AdminManageParents() {
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
-        <div className="flex items-center gap-2 min-w-[200px]">
+        <div className="flex items-center gap-2 min-w-50">
           <Filter className="text-slate-400" size={20} />
           <select 
             className="flex h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700"
             value={filterClass}
             onChange={(e) => setFilterClass(e.target.value)}
           >
-            {AVAILABLE_CLASSES.map(c => (
+            {classFilters.map(c => (
               <option key={c} value={c}>{c === 'ทั้งหมด' ? 'ทุกห้องเรียน' : `ผู้ปกครองห้อง ${c}`}</option>
             ))}
           </select>
@@ -240,7 +244,7 @@ export function AdminManageParents() {
 
                       <div>
                         <label className="block text-sm font-medium text-slate-700 mb-1">คำนำหน้าชื่อ</label>
-                        <select className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white">
+                        <select name="p-relationship" defaultValue={editingParent?.relationship || 'ผู้ปกครอง'} className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white">
                           <option value="">กรุณาเลือก</option>
                           <option value="นาย">นาย</option>
                           <option value="นาง">นาง</option>
@@ -289,7 +293,7 @@ export function AdminManageParents() {
 
                       <div>
                         <label className="block text-sm font-medium text-slate-700 mb-1">อีเมล</label>
-                        <Input type="email" name="p-email" />
+                        <Input type="email" name="p-email" defaultValue={editingParent?.email || ''} />
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-slate-700 mb-1">วัน/เดือน/ปี เกิด</label>
@@ -469,10 +473,10 @@ export function AdminManageParents() {
             </div>
 
             <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-center gap-3 shrink-0 rounded-b-2xl z-10 sticky bottom-0">
-              <Button type="submit" form="parent-form" className="bg-pink-600 hover:bg-pink-700 text-white min-w-[120px]">
+              <Button type="submit" form="parent-form" className="bg-pink-600 hover:bg-pink-700 text-white min-w-30">
                 <span className="flex items-center gap-2">💾 บันทึก</span>
               </Button>
-              <Button type="button" onClick={() => setIsModalOpen(false)} className="bg-pink-600 hover:bg-pink-700 text-white min-w-[120px]">ยกเลิก</Button>
+              <Button type="button" onClick={() => setIsModalOpen(false)} className="bg-pink-600 hover:bg-pink-700 text-white min-w-30">ยกเลิก</Button>
             </div>
           </div>
         </div>

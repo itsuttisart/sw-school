@@ -3,17 +3,15 @@ import { Search, Plus, Edit, Trash2, Briefcase, Mail, Upload, Filter } from 'luc
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
-
-const MOCK_TEACHERS = [
-  { id: 1, teacherId: 'T001', name: 'สมใจ รักเรียน', department: 'กลุ่มสาระฯ วิทยาศาสตร์', advisoryClass: 'ม.1/1', phone: '081-234-5678', email: 'somjai@school.ac.th' },
-  { id: 2, teacherId: 'T002', name: 'มานะ ขยันยิ่ง', department: 'กลุ่มสาระฯ คณิตศาสตร์', advisoryClass: 'ม.1/2', phone: '082-345-6789', email: 'mana@school.ac.th' },
-  { id: 3, teacherId: 'T003', name: 'วิไล สวยงาม', department: 'กลุ่มสาระฯ ภาษาต่างประเทศ', advisoryClass: 'ม.2/1', phone: '083-456-7890', email: 'wilai@school.ac.th' },
-];
+import { useSchoolData } from '@/lib/useSchoolData';
+import { deleteSchoolUser, saveSchoolUser } from '@/lib/schoolStore';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.2/3', 'ม.3/1', 'ม.3/2', 'ม.4/1', 'ม.5/1', 'ม.6/1'];
 
 export function AdminManageTeachers() {
-  const [teachers, setTeachers] = useState(MOCK_TEACHERS);
+  const { users, masterData } = useSchoolData();
+  const teachers = users.filter(user => user.role === 'teacher').map(user => ({ ...user, teacherId: user.teacherId || user.id, department: user.department || 'ไม่ระบุกลุ่มสาระ', advisoryClass: user.advisoryClass || 'ไม่มี', phone: user.phone || '-', email: user.email || '-' }));
+  const classFilters = ['ทั้งหมด', ...Array.from(new Set([...AVAILABLE_CLASSES.filter(className => className !== 'ทั้งหมด'), ...users.filter(user => user.role === 'student').map(user => user.class).filter((value): value is string => Boolean(value))]))];
   const [searchTerm, setSearchTerm] = useState('');
   const [filterClass, setFilterClass] = useState('ทั้งหมด');
 
@@ -43,17 +41,18 @@ export function AdminManageTeachers() {
     // Construct new teacher object
     const newName = (form.elements.namedItem('t-firstname') as HTMLInputElement).value + ' ' + (form.elements.namedItem('t-lastname') as HTMLInputElement).value;
     const newPhone = (form.elements.namedItem('t-phone') as HTMLInputElement).value;
-    const newId = (form.elements.namedItem('t-idcard') as HTMLInputElement).value; // Or reference code
+    const newId = (form.elements.namedItem('t-ref') as HTMLInputElement).value.trim() || editingTeacher?.teacherId || `T${Date.now()}`;
     const newEmail = (form.elements.namedItem('t-email') as HTMLInputElement).value || '-';
     // Mapped fields for simple table display based on the UI
     // department is not in the form explicitly, we can use "บทบาท" or just keep default
     const newRole = (form.elements.namedItem('t-role') as HTMLSelectElement).value;
+    const status = (form.elements.namedItem('t-status') as HTMLSelectElement).value;
 
     if (editingTeacher) {
-      setTeachers(teachers.map(teacher => teacher.id === editingTeacher.id ? { ...teacher, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole } : teacher));
+      saveSchoolUser({ ...editingTeacher, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, status });
       Swal.fire('สำเร็จ', 'แก้ไขข้อมูลครูเรียบร้อยแล้ว', 'success');
     } else {
-      setTeachers([...teachers, { id: Date.now(), name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, advisoryClass: 'ไม่มี' }]);
+      saveSchoolUser({ id: `teacher-${newId}`, role: 'teacher', name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, advisoryClass: 'ไม่มี', status });
       Swal.fire('สำเร็จ', 'เพิ่มข้อมูลครูเรียบร้อยแล้ว', 'success');
     }
     setIsModalOpen(false);
@@ -99,7 +98,7 @@ export function AdminManageTeachers() {
     });
   };
 
-  const handleDelete = (id: number) => {
+  const handleDelete = (id: string) => {
     Swal.fire({
       title: 'ลบข้อมูลครู?',
       text: "คุณต้องการลบข้อมูลบุคลากรท่านนี้ใช่หรือไม่",
@@ -109,7 +108,7 @@ export function AdminManageTeachers() {
       confirmButtonText: 'ลบข้อมูล'
     }).then((result) => {
       if (result.isConfirmed) {
-        setTeachers(teachers.filter(t => t.id !== id));
+        deleteSchoolUser(String(id));
         Swal.fire('ลบสำเร็จ!', '', 'success');
       }
     });
@@ -144,14 +143,14 @@ export function AdminManageTeachers() {
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
-        <div className="flex items-center gap-2 min-w-[200px]">
+        <div className="flex items-center gap-2 min-w-50">
           <Filter className="text-slate-400" size={20} />
           <select 
             className="flex h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700"
             value={filterClass}
             onChange={(e) => setFilterClass(e.target.value)}
           >
-            {AVAILABLE_CLASSES.map(c => (
+            {classFilters.map(c => (
               <option key={c} value={c}>{c === 'ทั้งหมด' ? 'ชั้นที่ปรึกษา (ทั้งหมด)' : `ครูที่ปรึกษา ${c}`}</option>
             ))}
           </select>
@@ -347,10 +346,8 @@ export function AdminManageTeachers() {
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">สถานะครู</label>
-                    <select className="col-span-2 rounded-md border border-pink-500 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white" required>
-                      <option value="">กรุณาเลือก</option>
-                      <option value="ปกติ">ปกติ</option>
-                      <option value="ลาออก">ลาออก</option>
+                    <select name="t-status" defaultValue={editingTeacher?.status || 'ปฏิบัติงานปกติ'} className="col-span-2 rounded-md border border-pink-500 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white" required>
+                      {masterData.staffStatuses.filter(item => item.active).map(item => <option key={item.id} value={item.name}>{item.name}</option>)}
                     </select>
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
@@ -377,7 +374,7 @@ export function AdminManageTeachers() {
                     </div>
                     <span className="font-bold text-slate-300 z-10 text-xl tracking-wider">LOGO</span>
                   </div>
-                  <div className="flex flex-col gap-2 w-full max-w-[128px]">
+                  <div className="flex flex-col gap-2 w-full max-w-32">
                     <Button type="button" className="bg-pink-600 hover:bg-pink-700 text-white w-full h-8 text-sm">เลือกรูปภาพ</Button>
                     <Button type="button" className="bg-red-500 hover:bg-red-600 text-white w-full h-8 flex justify-center items-center">
                       <Trash2 size={14} />
@@ -390,8 +387,8 @@ export function AdminManageTeachers() {
             </div>
 
             <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-center gap-3 shrink-0 rounded-b-2xl z-10 sticky bottom-0">
-              <Button type="submit" form="teacher-form" className="bg-pink-600 hover:bg-pink-700 text-white min-w-[100px]">บันทึก</Button>
-              <Button type="button" onClick={() => setIsModalOpen(false)} className="bg-pink-600 hover:bg-pink-700 text-white min-w-[100px]">ยกเลิก</Button>
+              <Button type="submit" form="teacher-form" className="bg-pink-600 hover:bg-pink-700 text-white min-w-25">บันทึก</Button>
+              <Button type="button" onClick={() => setIsModalOpen(false)} className="bg-pink-600 hover:bg-pink-700 text-white min-w-25">ยกเลิก</Button>
             </div>
           </div>
         </div>
