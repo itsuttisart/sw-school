@@ -73,6 +73,17 @@ https://<username>.github.io/sw-school/
 3. รัน migration ทั้งหมดในโฟลเดอร์ `supabase/migrations` ผ่าน Supabase SQL Editor หรือ Supabase CLI
 4. สร้างผู้ใช้งานใน Supabase Auth และกำหนด role/ข้อมูลโปรไฟล์ในตาราง `public.profiles`
 
+### ตั้งค่าสำหรับ GitHub Pages
+
+ระบบ deploy ผ่าน GitHub Actions ต้องมี Secrets สองค่าใน Repository:
+
+1. เปิด GitHub > Repository > Settings > Secrets and variables > Actions
+2. เพิ่ม Secret ชื่อ `VITE_SUPABASE_URL` โดยใช้ค่า Project URL
+3. เพิ่ม Secret ชื่อ `VITE_SUPABASE_ANON_KEY` โดยใช้ค่า anon/public/publishable key
+4. เปิด Actions และรัน workflow **Deploy sw-school to GitHub Pages** อีกครั้ง
+
+ห้ามใช้หรือใส่ `service_role key` ใน Secrets ชื่อฝั่ง frontend หรือนำไปใช้ในโค้ดเว็บ
+
 Migration `20261208120000_complete_menu_permissions.sql` เพิ่มตารางเมนูและสิทธิ์เมนูสำหรับ Admin, ครู, นักเรียน และผู้ปกครอง
 
 ### การตั้งค่าแอดมินหลักก่อนใช้งานครั้งแรก
@@ -91,6 +102,9 @@ Migration `20261208120000_complete_menu_permissions.sql` เพิ่มตา�
    - สำหรับบัญชีชื่อ `admin` ให้เพิ่มอีเมลผู้ใช้เป็น `alias-61646d696e@login.sw-school.invalid`
    - ตั้งรหัสผ่านที่ต้องการสำหรับบัญชีแอดมิน
    - ปิดข้อกำหนดยืนยันอีเมลสำหรับโดเมนภายใน หรือยืนยันอีเมลที่สร้างแล้ว
+
+   - Email ที่แนะนำคือ `alias-61646d696e@login.sw-school.invalid`
+   - ผู้ใช้สามารถกรอกบัญชีเป็น `admin` หรือกรอกอีเมลเต็มดังข้างต้นก็ได้
 
 3. **กำหนดบทบาทแอดมินในตารางโปรไฟล์**
    - เปิด Table Editor > profiles

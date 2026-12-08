@@ -22,10 +22,12 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
     setIsSubmitting(true);
     try {
       if (isSupabaseConfigured && supabase) {
-        const utf8 = new TextEncoder().encode(identifier.trim().toLowerCase());
+        const normalizedIdentifier = identifier.trim().toLowerCase();
+        const utf8 = new TextEncoder().encode(normalizedIdentifier);
         const aliasEmail = `alias-${Array.from(utf8).map(byte => byte.toString(16).padStart(2, '0')).join('')}@login.sw-school.invalid`;
+        const loginEmail = normalizedIdentifier.includes('@') ? normalizedIdentifier : aliasEmail;
         const { data, error } = await supabase.auth.signInWithPassword({
-          email: aliasEmail,
+          email: loginEmail,
           password
         });
 
