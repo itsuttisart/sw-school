@@ -1,22 +1,78 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Search, Plus, Edit, Trash2, School, Users } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
-const MOCK_CLASSES = [
-  { id: 1, name: 'ม.1/1', level: 'มัธยมศึกษาปีที่ 1', advisor: 'ครูสมใจ รักเรียน', studentCount: 40 },
-  { id: 2, name: 'ม.1/2', level: 'มัธยมศึกษาปีที่ 1', advisor: 'ครูวิไล สวยงาม', studentCount: 38 },
-  { id: 3, name: 'ม.2/1', level: 'มัธยมศึกษาปีที่ 2', advisor: 'ครูมานะ ขยันยิ่ง', studentCount: 42 },
-  { id: 4, name: 'ม.3/1', level: 'มัธยมศึกษาปีที่ 3', advisor: 'ครูสมคิด จิตดี', studentCount: 35 },
-];
+type SchoolClass = {
+  id: string;
+  name: string;
+  level: string;
+  advisorId: string;
+  advisor: string;
+  studentCount: number;
+};
+
+type TeacherProfile = {
+  id: string;
+  name: string;
+};
 
 export function AdminManageClasses() {
-  const [classes, setClasses] = useState(MOCK_CLASSES);
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [teachers, setTeachers] = useState<TeacherProfile[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClass, setEditingClass] = useState<any>(null);
+
+  const loadClasses = async () => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    const [{ data: classRows, error: classError }, { data: teacherRows, error: teacherError }, { data: studentRows, error: studentError }] =
+      await Promise.all([
+        supabase.from('school_classes').select('id,class_name,education_level,homeroom_teacher_id').order('class_name'),
+        supabase.from('profiles').select('id,name').eq('role', 'teacher'),
+        supabase.from('profiles').select('class_name').eq('role', 'student')
+      ]);
+
+    if (classError || teacherError || studentError) {
+      Swal.fire('โหลดข้อมูลไม่สำเร็จ', (classError || teacherError || studentError)?.message, 'error');
+      return;
+    }
+
+    const teacherProfiles = (teacherRows || []).map(row => ({ id: row.id, name: row.name || 'ไม่ระบุชื่อ' }));
+    setTeachers(teacherProfiles);
+
+    const counts = new Map<string, number>();
+    for (const student of studentRows || []) {
+      if (student.class_name) counts.set(student.class_name, (counts.get(student.class_name) || 0) + 1);
+    }
+
+    setClasses((classRows || []).map(row => ({
+      id: row.id,
+      name: row.class_name,
+      level: row.education_level || 'ไม่ระบุ',
+      advisorId: row.homeroom_teacher_id || '',
+      advisor: teacherProfiles.find(teacher => teacher.id === row.homeroom_teacher_id)?.name || 'ยังไม่ได้ระบุ',
+      studentCount: counts.get(row.class_name) || 0
+    })));
+  };
+
+  useEffect(() => {
+    loadClasses();
+    if (!isSupabaseConfigured || !supabase) return;
+
+    const channel = supabase.channel('school-classes-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'school_classes' }, () => loadClasses())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => loadClasses())
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const filteredClasses = classes.filter(c => 
     c.name.includes(searchTerm) || c.advisor.includes(searchTerm) || c.level.includes(searchTerm)
@@ -36,20 +92,49 @@ export function AdminManageClasses() {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
     
-    const newName = (form.elements.namedItem('c-name') as HTMLInputElement).value;
+    const newName = (form.elements.namedItem('c-name') as HTMLInputElement).value.trim();
     const newLevel = (form.elements.namedItem('c-level') as HTMLSelectElement).value;
-    
-    if (editingClass) {
-      setClasses(classes.map(c => c.id === editingClass.id ? { ...c, name: newName, level: newLevel } : c));
-      Swal.fire('สำเร็จ', 'แก้ไขข้อมูลห้องเรียนเรียบร้อยแล้ว', 'success');
-    } else {
-      setClasses([...classes, { id: Date.now(), name: newName, level: newLevel, advisor: 'ยังไม่ได้ระบุ', studentCount: 0 }]);
-      Swal.fire('สำเร็จ', 'เพิ่มห้องเรียนเรียบร้อยแล้ว', 'success');
+    const advisorId = (form.elements.namedItem('c-advisor') as HTMLSelectElement).value || null;
+
+    if (!newName || !newLevel) {
+      Swal.fire('กรอกข้อมูลไม่ครบ', 'กรุณาเลือกระดับชั้นและระบุชื่อห้องเรียน', 'warning');
+      return;
     }
-    setIsModalOpen(false);
+
+    void (async () => {
+      if (!isSupabaseConfigured || !supabase) {
+        if (editingClass) {
+          setClasses(classes.map(c => c.id === editingClass.id ? { ...c, name: newName, level: newLevel, advisorId: advisorId || '', advisor: teachers.find(t => t.id === advisorId)?.name || 'ยังไม่ได้ระบุ' } : c));
+        } else {
+          setClasses([...classes, { id: String(Date.now()), name: newName, level: newLevel, advisorId: advisorId || '', advisor: teachers.find(t => t.id === advisorId)?.name || 'ยังไม่ได้ระบุ', studentCount: 0 }]);
+        }
+        Swal.fire('สำเร็จ', editingClass ? 'แก้ไขข้อมูลห้องเรียนเรียบร้อยแล้ว' : 'เพิ่มห้องเรียนเรียบร้อยแล้ว', 'success');
+        setIsModalOpen(false);
+        return;
+      }
+
+      const payload = {
+        class_name: newName,
+        education_level: newLevel,
+        homeroom_teacher_id: advisorId
+      };
+
+      const { error } = editingClass
+        ? await supabase.from('school_classes').update(payload).eq('id', editingClass.id)
+        : await supabase.from('school_classes').insert(payload);
+
+      if (error) {
+        Swal.fire('บันทึกไม่สำเร็จ', error.message, 'error');
+        return;
+      }
+
+      await loadClasses();
+      Swal.fire('สำเร็จ', editingClass ? 'แก้ไขข้อมูลห้องเรียนเรียบร้อยแล้ว' : 'เพิ่มห้องเรียนเรียบร้อยแล้ว', 'success');
+      setIsModalOpen(false);
+    })();
   };
 
-  const handleDelete = (id: number) => {
+  const handleDelete = (id: string) => {
     Swal.fire({
       title: 'ลบห้องเรียน?',
       text: "คุณต้องการลบห้องเรียนนี้ใช่หรือไม่",
@@ -59,8 +144,19 @@ export function AdminManageClasses() {
       confirmButtonText: 'ลบข้อมูล'
     }).then((result) => {
       if (result.isConfirmed) {
-        setClasses(classes.filter(c => c.id !== id));
-        Swal.fire('ลบสำเร็จ!', '', 'success');
+        void (async () => {
+          if (isSupabaseConfigured && supabase) {
+            const { error } = await supabase.from('school_classes').delete().eq('id', id);
+            if (error) {
+              Swal.fire('ลบไม่สำเร็จ', error.message, 'error');
+              return;
+            }
+            await loadClasses();
+          } else {
+            setClasses(classes.filter(c => c.id !== id));
+          }
+          Swal.fire('ลบสำเร็จ!', '', 'success');
+        })();
       }
     });
   };
@@ -163,6 +259,15 @@ export function AdminManageClasses() {
                   <div className="grid grid-cols-4 gap-4 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right">ห้องเรียน</label>
                     <Input name="c-name" defaultValue={editingClass?.name} required className="col-span-3 border-pink-500 focus:ring-pink-500" />
+                  </div>
+                  <div className="grid grid-cols-4 gap-4 items-center">
+                    <label className="text-sm font-medium text-slate-700 text-right">ครูที่ปรึกษา</label>
+                    <select name="c-advisor" defaultValue={editingClass?.advisorId || ''} className="col-span-3 rounded-md border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white">
+                      <option value="">ยังไม่ได้ระบุ</option>
+                      {teachers.map(teacher => (
+                        <option key={teacher.id} value={teacher.id}>{teacher.name}</option>
+                      ))}
+                    </select>
                   </div>
                   <div className="grid grid-cols-4 gap-4 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right">ห้องเรียน EN</label>

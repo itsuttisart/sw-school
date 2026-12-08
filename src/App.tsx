@@ -296,6 +296,7 @@ export default function App() {
       if (currentMenu === 'จัดการผู้ปกครอง') return <AdminManageParents />;
       if (currentMenu === 'ระบบหลักสูตร (ทั้งหมด)') return <AdminCurriculumSystem />;
       if (currentMenu === 'จัดการตารางเรียน/สอน') return <AdminManageSchedules />;
+      if (currentMenu === 'จัดการห้องเรียน') return <AdminManageClasses />;
       if (currentMenu === 'ระบบสารบรรณ') return <AdminManageDocuments />;
       if (currentMenu === 'คลังเอกสาร') return <AdminArchiveSystem />;
       if (currentMenu === 'ระบบการเงิน') return <AdminFinanceSystem />;

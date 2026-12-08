@@ -29,50 +29,50 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           password
         });
 
-        if (error) throw error;
+        if (!error) {
+          const { data: profile, error: profileError } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', data.user.id)
+            .single();
 
-        const { data: profile, error: profileError } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', data.user.id)
-          .single();
+          if (!profileError && profile) {
+            const supabaseUser: User = {
+              id: profile.id,
+              name: profile.name || profile.username || identifier,
+              role: profile.role,
+              username: profile.username || undefined,
+              phone: profile.phone || undefined,
+              email: profile.email || undefined,
+              studentId: profile.student_id || undefined,
+              teacherId: profile.teacher_id || undefined,
+              department: profile.department || undefined,
+              advisoryClass: profile.advisory_class || undefined,
+              relationship: profile.relationship || undefined,
+              status: profile.status || undefined,
+              studentType: profile.student_type || undefined,
+              studentNumber: profile.student_number || undefined,
+              class: profile.class_name || undefined,
+              province: profile.province || undefined,
+              district: profile.district || undefined,
+              subdistrict: profile.subdistrict || undefined,
+              address: profile.address || undefined,
+              addressDetails: profile.address_details || undefined,
+              avatar: profile.avatar_url || undefined
+            };
 
-        if (profileError) throw profileError;
-
-        const supabaseUser: User = {
-          id: profile.id,
-          name: profile.name || profile.username || identifier,
-          role: profile.role,
-          username: profile.username || undefined,
-          phone: profile.phone || undefined,
-          email: profile.email || undefined,
-          studentId: profile.student_id || undefined,
-          teacherId: profile.teacher_id || undefined,
-          department: profile.department || undefined,
-          advisoryClass: profile.advisory_class || undefined,
-          relationship: profile.relationship || undefined,
-          status: profile.status || undefined,
-          studentType: profile.student_type || undefined,
-          studentNumber: profile.student_number || undefined,
-          class: profile.class_name || undefined,
-          province: profile.province || undefined,
-          district: profile.district || undefined,
-          subdistrict: profile.subdistrict || undefined,
-          address: profile.address || undefined,
-          addressDetails: profile.address_details || undefined,
-          avatar: profile.avatar_url || undefined
-        };
-
-        Swal.fire({
-          icon: 'success',
-          title: 'เข้าสู่ระบบสำเร็จ',
-          text: `ยินดีต้อนรับ ${supabaseUser.name}`,
-          timer: 1500,
-          showConfirmButton: false
-        }).then(() => {
-          onLogin(supabaseUser);
-        });
-        return;
+            Swal.fire({
+              icon: 'success',
+              title: 'เข้าสู่ระบบสำเร็จ',
+              text: `ยินดีต้อนรับ ${supabaseUser.name}`,
+              timer: 1500,
+              showConfirmButton: false
+            }).then(() => {
+              onLogin(supabaseUser);
+            });
+            return;
+          }
+        }
       }
 
       const user = users.find(u => {

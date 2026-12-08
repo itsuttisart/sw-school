@@ -57,6 +57,7 @@ const getMenuItems = (role: string, allowedRoutes?: Set<string>): MenuItem[] => 
       { label: 'จัดการนักเรียน', icon: Users },
       { label: 'จัดการครู', icon: Briefcase },
       { label: 'จัดการผู้ปกครอง', icon: Users },
+      { label: 'จัดการห้องเรียน', icon: School },
       
       { label: 'ข้อมูลโรงเรียน', isHeader: true },
       { label: 'ระบบหลักสูตร (ทั้งหมด)', icon: BookOpen },

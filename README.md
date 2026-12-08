@@ -95,6 +95,19 @@ https://<username>.github.io/sw-school/
 
 Migration `20261208120000_complete_menu_permissions.sql` เพิ่มตารางเมนูและสิทธิ์เมนูสำหรับ Admin, ครู, นักเรียน และผู้ปกครอง
 
+### ตั้งผู้ดูแลระบบ Supabase แรก
+
+1. เปิด Supabase Dashboard > Authentication > Users > Add user
+2. กรอก Email เป็น `alias-61646d696e@login.sw-school.invalid` และรหัสผ่านเดียวกับที่ต้องการ
+3. ปิด Email confirmation หรือยืนยันอีเมลแล้ว
+4. รัน migration ใหม่อีกครั้ง จากนั้น SQL นี้เพื่อกำหนดสิทธิ์แอดมิน:
+
+```sql
+update public.profiles
+set role = 'admin', username = 'admin'
+where email = 'alias-61646d696e@login.sw-school.invalid';
+```
+
 ## ปัญหาที่พบและแก้ไขแล้ว
 
 - Vite dependency corruption
