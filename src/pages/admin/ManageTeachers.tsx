@@ -281,7 +281,7 @@ export function AdminManageTeachers() {
                     <Input name="t-phone" defaultValue={editingTeacher?.phone} required className="col-span-2 border-pink-500 focus:ring-pink-500" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
-                    <label className="text-sm font-medium text-slate-700 text-right pr-2 text-[11px] leading-tight">แสดงเบอร์มือถือบนระบบ SDC Mobile app</label>
+                    <label className="text-sm font-medium text-slate-700 text-right pr-2 text-[11px] leading-tight">แสดงเบอร์มือถือบนระบบมือถือ</label>
                     <div className="col-span-2 flex items-center h-full">
                       <input type="checkbox" className="w-5 h-5 rounded border-slate-300 text-pink-600 focus:ring-pink-500" />
                     </div>
@@ -339,7 +339,7 @@ export function AdminManageTeachers() {
                     <Input name="t-email" defaultValue={editingTeacher?.email} type="email" className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
-                    <label className="text-sm font-medium text-slate-700 text-right pr-2 text-[11px] leading-tight">แสดงอีเมล์บนระบบ SDC Mobile app</label>
+                    <label className="text-sm font-medium text-slate-700 text-right pr-2 text-[11px] leading-tight">แสดงอีเมล์บนระบบมือถือ</label>
                     <div className="col-span-2 flex items-center h-full">
                       <input type="checkbox" className="w-5 h-5 rounded border-slate-300 text-pink-600 focus:ring-pink-500" />
                     </div>

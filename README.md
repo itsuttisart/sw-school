@@ -66,26 +66,6 @@ https://<username>.github.io/sw-school/
 - base path ใน [vite.config.ts](vite.config.ts) ถูกตั้งไว้สำหรับ GitHub Pages แล้ว
 - PWA manifest และ asset path ถูกกำหนดให้ทำงานกับ repo path ของ GitHub Pages ได้
 
-## การเข้าใช้งานระบบ
-
-ใช้ข้อมูลตัวอย่างที่อยู่ใน [src/lib/data.ts](src/lib/data.ts) เช่น:
-
-- Admin
-  - username: `admin`
-  - password: `password123`
-
-- Teacher
-  - phone: `0812345678`
-  - password: `password123`
-
-- Student
-  - studentId: `65001`
-  - password: `password123`
-
-- Parent
-  - phone: `0898765432`
-  - password: `password123`
-
 ## เชื่อมต่อ Supabase
 
 1. สร้างโปรเจกต์ Supabase แล้วคัดลอก Project URL และ anon/public key
@@ -95,18 +75,37 @@ https://<username>.github.io/sw-school/
 
 Migration `20261208120000_complete_menu_permissions.sql` เพิ่มตารางเมนูและสิทธิ์เมนูสำหรับ Admin, ครู, นักเรียน และผู้ปกครอง
 
-### ตั้งผู้ดูแลระบบ Supabase แรก
+### การตั้งค่าแอดมินหลักก่อนใช้งานครั้งแรก
 
-1. เปิด Supabase Dashboard > Authentication > Users > Add user
-2. กรอก Email เป็น `alias-61646d696e@login.sw-school.invalid` และรหัสผ่านเดียวกับที่ต้องการ
-3. ปิด Email confirmation หรือยืนยันอีเมลแล้ว
-4. รัน migration ใหม่อีกครั้ง จากนั้น SQL นี้เพื่อกำหนดสิทธิ์แอดมิน:
+การตั้งค่าเริ่มต้นมี 3 ขั้นตอน:
+
+1. **รัน migration ทั้งหมด**
+   - เปิด Supabase Dashboard > SQL Editor
+   - รันไฟล์ `20261207120000_initial_school_schema.sql`
+   - รันต่อด้วย `20261208120000_complete_menu_permissions.sql`
+   - รันสุดท้ายด้วย `20261208130000_admin_and_class_integrations.sql`
+
+2. **สร้างบัญชีแอดมินหลักใน Supabase Auth**
+   - เปิด Authentication > Users > Add user
+   - ระบบ Login ค้นหาผู้ใช้ด้วยชื่อบัญชีและแปลงเป็นอีเมลภายในอัตโนมัติ
+   - สำหรับบัญชีชื่อ `admin` ให้เพิ่มอีเมลผู้ใช้เป็น `alias-61646d696e@login.sw-school.invalid`
+   - ตั้งรหัสผ่านที่ต้องการสำหรับบัญชีแอดมิน
+   - ปิดข้อกำหนดยืนยันอีเมลสำหรับโดเมนภายใน หรือยืนยันอีเมลที่สร้างแล้ว
+
+3. **กำหนดบทบาทแอดมินในตารางโปรไฟล์**
+   - เปิด Table Editor > profiles
+   - ตรวจสอบแถวที่มี email เท่ากับ `alias-61646d696e@login.sw-school.invalid`
+   - ตั้งค่า `role` เป็น `admin`
+   - ตั้งค่า `username` เป็น `admin`
+   - หรือรัน SQL:
 
 ```sql
 update public.profiles
 set role = 'admin', username = 'admin'
 where email = 'alias-61646d696e@login.sw-school.invalid';
 ```
+
+เมื่อเข้าสู่ระบบแอดมินครั้งแรก ให้เปิดเมนู **ตั้งค่าระบบ > จัดการสิทธิ์/บทบาท** แล้วกำหนดเมนูให้ครู นักเรียน และผู้ปกครองแต่ละบทบาท
 
 ## ปัญหาที่พบและแก้ไขแล้ว
 

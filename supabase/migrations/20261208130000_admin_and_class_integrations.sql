@@ -11,6 +11,17 @@ select 'admin'::public.app_role, key, true
 from public.menu_items
 on conflict (role, menu_key) do update set allowed = true;
 
+-- Initial rollout: no teacher, student, or parent menu permissions until admin enables them.
+update public.role_menu_permissions
+set allowed = false
+where role in ('teacher', 'student', 'parent');
+
+insert into public.role_menu_permissions (role, menu_key, allowed)
+select role.role, menu.key, false
+from (values ('teacher'::public.app_role), ('student'), ('parent')) as role(role)
+cross join public.menu_items menu
+on conflict (role, menu_key) do update set allowed = false;
+
 -- Admin policy for every existing data table; service_role remains unrestricted.
 do $$
 declare

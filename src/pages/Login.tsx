@@ -73,6 +73,13 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
             return;
           }
         }
+        Swal.fire({
+          icon: 'error',
+          title: 'เข้าสู่ระบบไม่สำเร็จ',
+          text: 'ไม่พบบัญชีผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
+          confirmButtonColor: '#10b981'
+        });
+        return;
       }
 
       const user = users.find(u => {
@@ -112,13 +119,13 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   };
 
   return (
-    <div className="relative isolate flex min-h-screen w-full items-center justify-center overflow-x-hidden bg-gradient-to-br from-emerald-50 via-cyan-50 to-indigo-100 px-4 py-8 font-sans sm:py-12">
+    <div className="relative isolate flex h-dvh w-full items-center justify-center overflow-hidden bg-gradient-to-br from-emerald-50 via-cyan-50 to-indigo-100 px-4 py-4 font-sans sm:py-6">
       <div aria-hidden="true" className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-emerald-300/40 blur-3xl" />
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 -right-20 h-80 w-80 rounded-full bg-indigo-300/40 blur-3xl" />
-      <div className="relative w-full max-w-md overflow-hidden rounded-[2rem] border border-white/80 bg-white/90 p-6 shadow-2xl shadow-indigo-900/10 backdrop-blur-xl sm:p-9">
+      <div className="relative w-full max-w-md overflow-hidden rounded-[2rem] border border-white/80 bg-white/90 p-6 shadow-2xl shadow-indigo-900/10 backdrop-blur-xl sm:p-8">
         <div className="absolute inset-x-0 top-0 h-2 bg-gradient-to-r from-emerald-400 via-cyan-400 to-indigo-500" />
-        <div className="mb-6 flex flex-col items-center text-center">
-          <div className="relative mb-5 flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-xl shadow-emerald-500/30">
+        <div className="mb-5 flex flex-col items-center text-center">
+          <div className="relative mb-4 flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-xl shadow-emerald-500/30">
             <GraduationCap size={38} strokeWidth={2.2} />
             <span className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-amber-400 text-amber-950 shadow-md">
               <Sparkles size={14} />
@@ -168,31 +175,6 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           </div>
         </form>
         
-        <div className="mt-7 w-full border-t border-slate-100 pt-5 text-xs text-slate-500">
-          <p className="mb-3 text-sm font-bold text-slate-700">บัญชีตัวอย่างสำหรับทดลองใช้</p>
-          <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
-            <div className="rounded-xl border border-amber-100 bg-gradient-to-br from-amber-50 to-white p-3">
-              <p className="font-bold text-slate-700">👑 Admin</p>
-              <p>User: admin</p>
-              <p>Pass: password123</p>
-            </div>
-            <div className="rounded-xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3">
-              <p className="font-bold text-slate-700">👨‍🏫 ครู</p>
-              <p>โทร: 0812345678</p>
-              <p>Pass: password123</p>
-            </div>
-            <div className="rounded-xl border border-emerald-100 bg-gradient-to-br from-emerald-50 to-white p-3">
-              <p className="font-bold text-slate-700">👨‍🎓 นักเรียน</p>
-              <p>รหัส: 65001</p>
-              <p>Pass: password123</p>
-            </div>
-            <div className="rounded-xl border border-violet-100 bg-gradient-to-br from-violet-50 to-white p-3">
-              <p className="font-bold text-slate-700">👨‍👩‍👦 ผู้ปกครอง</p>
-              <p>โทร: 0898765432</p>
-              <p>Pass: password123</p>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   );

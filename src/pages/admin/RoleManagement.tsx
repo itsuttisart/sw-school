@@ -1,20 +1,15 @@
-import React, { useState } from 'react';
-import { ShieldCheck, Users, Plus, Edit, Trash2, Search, Filter, Settings, Key } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ShieldCheck, Users, Search, Filter, Settings, Key } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
-const MOCK_ROLES = [
-  { id: 1, name: 'ผู้ดูแลระบบสูงสุด (Super Admin)', description: 'เข้าถึงได้ทุกเมนูและทุกการตั้งค่า', isSystem: true },
-  { id: 2, name: 'แอดมินฝ่ายวิชาการ', description: 'จัดการหลักสูตร ตารางสอน แผนการเรียน และเอกสาร ปพ.', isSystem: false },
-  { id: 3, name: 'แอดมินฝ่ายปกครอง', description: 'จัดการข้อมูลกิจการนักเรียน การขาดลามาสาย และพฤติกรรม', isSystem: false },
-  { id: 4, name: 'ครูผู้สอน (ทั่วไป)', description: 'เช็คชื่อ ให้คะแนน และดูข้อมูลนักเรียนในที่ปรึกษา', isSystem: true },
-];
-
-const MOCK_TEACHER_ROLES = [
-  { id: 1, teacherName: 'ครูสมใจ รักเรียน', role: 'แอดมินฝ่ายวิชาการ', department: 'วิทยาศาสตร์' },
-  { id: 2, teacherName: 'ครูมานะ ขยันยิ่ง', role: 'ผู้ดูแลระบบสูงสุด (Super Admin)', department: 'คณิตศาสตร์' },
-  { id: 3, teacherName: 'ครูวิไล สวยงาม', role: 'ครูผู้สอน (ทั่วไป)', department: 'ภาษาต่างประเทศ' },
+const SYSTEM_ROLES = [
+  { id: 1, code: 'admin', name: 'ผู้ดูแลระบบสูงสุด', description: 'เข้าถึงและจัดการทุกเมนูและทุกข้อมูล', isSystem: true },
+  { id: 2, code: 'teacher', name: 'ครู', description: 'เข้าถึงเมนูที่แอดมินกำหนดให้ครู', isSystem: true },
+  { id: 3, code: 'student', name: 'นักเรียน', description: 'เข้าถึงเมนูที่แอดมินกำหนดให้นักเรียน', isSystem: true },
+  { id: 4, code: 'parent', name: 'ผู้ปกครอง', description: 'เข้าถึงเมนูที่แอดมินกำหนดให้ผู้ปกครอง', isSystem: true },
 ];
 
 export function AdminRoleManagement() {
@@ -56,39 +51,81 @@ export function AdminRoleManagement() {
 // ----------------------------------------------------------------------
 
 
-const SYSTEM_MENUS = [
-  { id: 'students', name: 'จัดการนักเรียน', subMenus: [] },
-  { id: 'teachers', name: 'จัดการครู', subMenus: [] },
-  { id: 'parents', name: 'จัดการผู้ปกครอง', subMenus: [] },
-  { id: 'curriculum', name: 'ระบบหลักสูตร (ทั้งหมด)', subMenus: [
-    { id: 'curr_subject', name: 'รายวิชา' },
-    { id: 'curr_plan', name: 'แผนการเรียน' },
-    { id: 'curr_doc', name: 'เอกสาร ปพ.' }
-  ]},
-  { id: 'schedule', name: 'จัดการตารางเรียน/สอน', subMenus: [] },
-  { id: 'finance', name: 'ระบบการเงิน', subMenus: [] },
-  { id: 'inventory', name: 'ระบบพัสดุ', subMenus: [] },
-  { id: 'affairs', name: 'ระบบกิจการนักเรียน', subMenus: [] },
-  { id: 'maintenance', name: 'แจ้งซ่อมแซม', subMenus: [] },
-  { id: 'docs', name: 'ระบบสารบรรณ', subMenus: [] },
-  { id: 'archive', name: 'คลังเอกสาร', subMenus: [] },
-  { id: 'announcement', name: 'ระบบประกาศ', subMenus: [] },
-  { id: 'popup', name: 'จัดการป็อปอัพ', subMenus: [] },
-];
-
 function ManageRoles() {
   const [editingRole, setEditingRole] = useState<any>(null);
+  const [menuRows, setMenuRows] = useState<Array<{ key: string; label: string; route: string | null; section: string; sort_order: number }>>([]);
+  const [allowedKeys, setAllowedKeys] = useState<Set<string>>(new Set());
   
-  const handleEditRole = (role: any) => {
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('menu_items').select('key,label,route,section,sort_order').eq('active', true).order('sort_order')
+      .then(({ data }) => setMenuRows(data || []));
+  }, []);
+
+  const handleEditRole = async (role: any) => {
     setEditingRole(role);
+    setAllowedKeys(new Set());
+    if (!isSupabaseConfigured || !supabase) return;
+
+    const { data } = await supabase
+      .from('role_menu_permissions')
+      .select('menu_key,allowed')
+      .eq('role', role.code)
+      .eq('allowed', true);
+    setAllowedKeys(new Set((data || []).map(row => row.menu_key)));
   };
   
   const handleCloseModal = () => {
     setEditingRole(null);
   };
 
-  const handleSaveModal = () => {
-    Swal.fire('สำเร็จ', 'บันทึกสิทธิ์การใช้งานเรียบร้อยแล้ว', 'success');
+  const toggleAllowed = (key: string) => {
+    setAllowedKeys(current => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const handleSaveModal = async () => {
+    if (!editingRole) return;
+    if (!isSupabaseConfigured || !supabase) {
+      Swal.fire('ไม่พบการเชื่อมต่อ Supabase', 'กรุณาตั้งค่า VITE_SUPABASE_URL และ VITE_SUPABASE_ANON_KEY ก่อน', 'error');
+      return;
+    }
+
+    if (editingRole.code === 'admin') {
+      Swal.fire('บทบาทผู้ดูแลระบบ', 'แอดมินหลักเข้าถึงเมนูและข้อมูลทั้งหมดได้โดยอัตโนมัติ', 'info');
+      setEditingRole(null);
+      return;
+    }
+
+    const { error: clearError } = await supabase
+      .from('role_menu_permissions')
+      .update({ allowed: false })
+      .eq('role', editingRole.code);
+    if (clearError) {
+      Swal.fire('บันทึกไม่สำเร็จ', clearError.message, 'error');
+      return;
+    }
+
+    if (allowedKeys.size > 0) {
+      const permissions = Array.from(allowedKeys).map(menu_key => ({
+        role: editingRole.code,
+        menu_key,
+        allowed: true
+      }));
+      const { error } = await supabase
+        .from('role_menu_permissions')
+        .upsert(permissions, { onConflict: 'role,menu_key' });
+      if (error) {
+        Swal.fire('บันทึกไม่สำเร็จ', error.message, 'error');
+        return;
+      }
+    }
+
+    await Swal.fire('สำเร็จ', 'บันทึกสิทธิ์การใช้งานลง Supabase เรียบร้อยแล้ว', 'success');
     setEditingRole(null);
   };
 
@@ -108,33 +145,25 @@ function ManageRoles() {
               <div className="overflow-x-auto"><div className="space-y-4 min-w-[600px]">
                 <div className="grid grid-cols-12 gap-4 pb-2 border-b-2 border-slate-200 font-bold text-slate-700 text-sm">
                   <div className="col-span-4">เมนูในระบบ</div>
-                  <div className="col-span-2 text-center">เข้าถึง (View)</div>
-                  <div className="col-span-2 text-center">เพิ่ม (Add)</div>
-                  <div className="col-span-2 text-center">แก้ไข (Edit)</div>
-                  <div className="col-span-2 text-center text-rose-600">ลบ (Delete)</div>
+                  <div className="col-span-4">กลุ่มเมนู</div>
+                  <div className="col-span-4 text-center">อนุญาตให้เข้าถึง</div>
                 </div>
-                {SYSTEM_MENUS.map(menu => (
-                  <div key={menu.id} className="border-b border-slate-100 pb-4">
-                    <div className="grid grid-cols-12 gap-4 items-center bg-slate-50 p-2 rounded-lg">
-                      <div className="col-span-4 font-bold text-slate-800">{menu.name}</div>
-                      <div className="col-span-2 flex justify-center"><input type="checkbox" className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500" defaultChecked /></div>
-                      <div className="col-span-2 flex justify-center"><input type="checkbox" className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500" defaultChecked /></div>
-                      <div className="col-span-2 flex justify-center"><input type="checkbox" className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500" defaultChecked /></div>
-                      <div className="col-span-2 flex justify-center"><input type="checkbox" className="w-4 h-4 rounded text-rose-600 focus:ring-rose-500" /></div>
+                {editingRole?.code === 'admin' ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-800">
+                    แอดมินหลักเข้าถึงทุกเมนูและข้อมูลได้เสมอ ไม่สามารถปิดสิทธิ์ได้
+                  </div>
+                ) : menuRows.map(menu => (
+                  <div key={menu.key} className="grid grid-cols-12 gap-4 items-center border-b border-slate-100 py-3">
+                    <div className="col-span-4 font-bold text-slate-800">{menu.label}</div>
+                    <div className="col-span-4 text-sm text-slate-500">{menu.section || '-'}</div>
+                    <div className="col-span-4 flex justify-center">
+                      <input
+                        type="checkbox"
+                        checked={allowedKeys.has(menu.key)}
+                        onChange={() => toggleAllowed(menu.key)}
+                        className="w-5 h-5 rounded text-emerald-600 focus:ring-emerald-500"
+                      />
                     </div>
-                    {menu.subMenus.length > 0 && (
-                      <div className="pl-8 pr-2 pt-2 space-y-2 mt-1">
-                        {menu.subMenus.map(sub => (
-                          <div key={sub.id} className="grid grid-cols-12 gap-4 items-center">
-                            <div className="col-span-4 text-sm text-slate-600">└ {sub.name}</div>
-                            <div className="col-span-2 flex justify-center"><input type="checkbox" className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500" defaultChecked /></div>
-                            <div className="col-span-2 flex justify-center"><input type="checkbox" className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500" defaultChecked /></div>
-                            <div className="col-span-2 flex justify-center"><input type="checkbox" className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500" defaultChecked /></div>
-                            <div className="col-span-2 flex justify-center"><input type="checkbox" className="w-3.5 h-3.5 rounded text-rose-600 focus:ring-rose-500" /></div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>
@@ -149,13 +178,10 @@ function ManageRoles() {
 
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-bold text-slate-700">โครงสร้างบทบาทในระบบ</h3>
-        <Button onClick={() => setEditingRole({name: 'บทบาทใหม่'})} className="shadow-md bg-emerald-600 hover:bg-emerald-700 text-white">
-          <Plus size={18} className="mr-2" /> สร้างบทบาทใหม่
-        </Button>
       </div>
       
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {MOCK_ROLES.map((role) => (
+        {SYSTEM_ROLES.map((role) => (
           <div key={role.id} className="border border-slate-200 rounded-xl p-5 hover:shadow-md transition-shadow bg-white flex flex-col">
             <div className="flex justify-between items-start mb-3">
               <div className="flex items-center gap-2">
@@ -176,11 +202,6 @@ function ManageRoles() {
               >
                 <Key size={14} className="mr-1.5" /> จัดการสิทธิ์
               </Button>
-              {!role.isSystem && (
-                <Button variant="outline" size="sm" className="text-slate-400 hover:text-rose-700 hover:bg-rose-50 border-slate-200" onClick={() => Swal.fire('ยืนยันลบ', 'ต้องการลบบทบาทนี้หรือไม่?', 'warning')}>
-                  <Trash2 size={14} />
-                </Button>
-              )}
             </div>
           </div>
         ))}
@@ -192,6 +213,29 @@ function ManageRoles() {
 
 function AssignRoles() {
   const [searchTerm, setSearchTerm] = useState('');
+  const [profiles, setProfiles] = useState<Array<{ id: string; name: string; department: string; role: 'admin' | 'teacher' | 'student' | 'parent' }>>([]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('profiles').select('id,name,department,role').order('name')
+      .then(({ data }) => setProfiles((data || []).map(row => ({
+        id: row.id,
+        name: row.name || '-',
+        department: row.department || '-',
+        role: row.role
+      }))));
+  }, []);
+
+  const updateProfileRole = async (profileId: string, role: 'admin' | 'teacher' | 'student' | 'parent') => {
+    if (!isSupabaseConfigured || !supabase) return;
+    const { error } = await supabase.from('profiles').update({ role }).eq('id', profileId);
+    if (error) {
+      Swal.fire('เปลี่ยนบทบาทไม่สำเร็จ', error.message, 'error');
+      return;
+    }
+    setProfiles(current => current.map(profile => profile.id === profileId ? { ...profile, role } : profile));
+    Swal.fire('สำเร็จ', 'เปลี่ยนบทบาทผู้ใช้เรียบร้อยแล้ว', 'success');
+  };
 
   return (
     <div className="space-y-6">
@@ -202,13 +246,13 @@ function AssignRoles() {
       <div className="flex flex-col md:flex-row gap-4">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
-          <Input placeholder="ค้นหาชื่อครู..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="pl-10 bg-slate-50" />
+          <Input placeholder="ค้นหาชื่อผู้ใช้..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="pl-10 bg-slate-50" />
         </div>
         <div className="flex items-center gap-2 min-w-[200px]">
           <Filter className="text-slate-400" size={20} />
           <select className="flex h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700">
             <option value="ทั้งหมด">บทบาท (ทั้งหมด)</option>
-            {MOCK_ROLES.map(r => <option key={r.id} value={r.name}>{r.name}</option>)}
+            {SYSTEM_ROLES.map(r => <option key={r.id} value={r.name}>{r.name}</option>)}
           </select>
         </div>
       </div>
@@ -224,23 +268,30 @@ function AssignRoles() {
             </tr>
           </thead>
           <tbody>
-            {MOCK_TEACHER_ROLES.map((t) => (
-              <tr key={t.id} className="bg-white border-b border-slate-100">
-                <td className="px-6 py-4 font-medium text-slate-900">{t.teacherName}</td>
-                <td className="px-6 py-4">{t.department}</td>
+            {profiles
+              .filter(profile => profile.name.toLowerCase().includes(searchTerm.toLowerCase()))
+              .map((profile) => (
+              <tr key={profile.id} className="bg-white border-b border-slate-100">
+                <td className="px-6 py-4 font-medium text-slate-900">{profile.name}</td>
+                <td className="px-6 py-4">{profile.department}</td>
                 <td className="px-6 py-4">
                   <span className={`px-2 py-1 rounded-md text-xs font-bold ${
-                    t.role.includes('Admin') ? 'bg-amber-100 text-amber-800' :
-                    t.role.includes('แอดมิน') ? 'bg-blue-100 text-blue-800' :
-                    'bg-slate-100 text-slate-700'
+                    profile.role === 'admin' ? 'bg-amber-100 text-amber-800' :
+                    profile.role === 'teacher' ? 'bg-blue-100 text-blue-800' :
+                    profile.role === 'student' ? 'bg-emerald-100 text-emerald-800' :
+                    'bg-violet-100 text-violet-800'
                   }`}>
-                    {t.role}
+                    {SYSTEM_ROLES.find(role => role.code === profile.role)?.name || profile.role}
                   </span>
                 </td>
                 <td className="px-6 py-4 text-right">
-                  <select defaultValue={t.role} className="p-1.5 border border-slate-200 rounded-md text-sm bg-slate-50 outline-none focus:border-emerald-500">
-                    {MOCK_ROLES.map(r => (
-                      <option key={r.id} value={r.name}>{r.name}</option>
+                  <select
+                    value={profile.role}
+                    onChange={(event) => updateProfileRole(profile.id, event.target.value as 'admin' | 'teacher' | 'student' | 'parent')}
+                    className="p-1.5 border border-slate-200 rounded-md text-sm bg-slate-50 outline-none focus:border-emerald-500"
+                  >
+                    {SYSTEM_ROLES.map(role => (
+                      <option key={role.id} value={role.code}>{role.name}</option>
                     ))}
                   </select>
                 </td>
