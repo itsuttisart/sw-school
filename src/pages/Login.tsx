@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import Swal from 'sweetalert2';
 import { Eye, EyeOff, GraduationCap, Sparkles } from 'lucide-react';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
 export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const { users } = useSchoolData();
@@ -20,6 +21,60 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
     if (isSubmitting) return;
     setIsSubmitting(true);
     try {
+      if (isSupabaseConfigured && supabase) {
+        const utf8 = new TextEncoder().encode(identifier.trim().toLowerCase());
+        const aliasEmail = `alias-${Array.from(utf8).map(byte => byte.toString(16).padStart(2, '0')).join('')}@login.sw-school.invalid`;
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: aliasEmail,
+          password
+        });
+
+        if (error) throw error;
+
+        const { data: profile, error: profileError } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', data.user.id)
+          .single();
+
+        if (profileError) throw profileError;
+
+        const supabaseUser: User = {
+          id: profile.id,
+          name: profile.name || profile.username || identifier,
+          role: profile.role,
+          username: profile.username || undefined,
+          phone: profile.phone || undefined,
+          email: profile.email || undefined,
+          studentId: profile.student_id || undefined,
+          teacherId: profile.teacher_id || undefined,
+          department: profile.department || undefined,
+          advisoryClass: profile.advisory_class || undefined,
+          relationship: profile.relationship || undefined,
+          status: profile.status || undefined,
+          studentType: profile.student_type || undefined,
+          studentNumber: profile.student_number || undefined,
+          class: profile.class_name || undefined,
+          province: profile.province || undefined,
+          district: profile.district || undefined,
+          subdistrict: profile.subdistrict || undefined,
+          address: profile.address || undefined,
+          addressDetails: profile.address_details || undefined,
+          avatar: profile.avatar_url || undefined
+        };
+
+        Swal.fire({
+          icon: 'success',
+          title: 'เข้าสู่ระบบสำเร็จ',
+          text: `ยินดีต้อนรับ ${supabaseUser.name}`,
+          timer: 1500,
+          showConfirmButton: false
+        }).then(() => {
+          onLogin(supabaseUser);
+        });
+        return;
+      }
+
       const user = users.find(u => {
         const profile = getProfiledUser(u);
         const matchIdentifier =

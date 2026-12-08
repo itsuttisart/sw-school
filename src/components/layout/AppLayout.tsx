@@ -13,6 +13,7 @@ import { ArrowLeft, MessageSquare,
   Clock, Trophy, MessageCircle, X, ShieldCheck, Wrench, CheckSquare, Layers, Building2, Database
  } from 'lucide-react';
 import Swal from 'sweetalert2';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
 interface AppLayoutProps {
   user: User;
@@ -46,11 +47,11 @@ const mobileNavLabels: Record<string, string> = {
   'แชทกับครูที่ปรึกษา': 'แชท',
 };
 
-const getMenuItems = (role: string): MenuItem[] => {
+const getMenuItems = (role: string, allowedRoutes?: Set<string>): MenuItem[] => {
   const commonDashboard = { label: 'Dashboard', icon: Home };
   
   if (role === 'admin') {
-    return [
+    const items: MenuItem[] = [
       commonDashboard,
       { label: 'จัดการข้อมูลผู้ใช้', isHeader: true },
       { label: 'จัดการนักเรียน', icon: Users },
@@ -105,6 +106,9 @@ const getMenuItems = (role: string): MenuItem[] => {
       { label: 'การมาเรียน', icon: Clock },
       { label: 'แชทกับครูที่ปรึกษา', icon: MessageCircle }
     ];
+    return allowedRoutes
+      ? items.filter(item => item.isHeader || item.label === 'Dashboard' || allowedRoutes.has(item.label) || allowedRoutes.has(item.label.replace('คำขอลา', 'ยื่นลา')))
+      : items;
   }
   
   if (role === 'teacher') {
@@ -197,6 +201,7 @@ const getMobileNavItems = (role: string): MenuItem[] => {
 
 export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange, simulatedUser, onSimulateUser }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [allowedRoutes, setAllowedRoutes] = useState<Set<string>>(new Set());
   const [schoolLogo, setSchoolLogo] = useState(() => readLocalData<{ logo?: string }>('sw-school:school-info', {}).logo || '');
 
   useEffect(() => {
@@ -207,6 +212,20 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
     };
     window.addEventListener('sw-school:data-updated', refreshSchoolLogo);
     return () => window.removeEventListener('sw-school:data-updated', refreshSchoolLogo);
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    supabase.rpc('allowed_menu_items').then(({ data, error }) => {
+      if (error || !Array.isArray(data)) return;
+      setAllowedRoutes(new Set([
+        'Dashboard',
+        ...data.flatMap((item: { key?: string; label?: string; route?: string }) =>
+          [item.key, item.label, item.route].filter((value): value is string => Boolean(value))
+        )
+      ]));
+    });
   }, []);
 
   const handleLogout = () => {
@@ -233,8 +252,14 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
     }
   };
 
-  const menuItems = getMenuItems(user.role);
-  const mobileNavItems = getMobileNavItems(user.role);
+  const allMenuItems = getMenuItems(user.role);
+  const menuItems = isSupabaseConfigured
+    ? allMenuItems.filter(item => item.isHeader || allowedRoutes.has(item.label) || allowedRoutes.has(item.label.replace('คำขอลา', 'ยื่นลา')))
+    : allMenuItems;
+  const allMobileNavItems = getMobileNavItems(user.role);
+  const mobileNavItems = isSupabaseConfigured
+    ? allMobileNavItems.filter(item => allowedRoutes.has(item.label))
+    : allMobileNavItems;
 
   
 

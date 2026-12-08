@@ -1,5 +1,6 @@
 import { mockUsers } from '@/lib/data';
 import { MasterDataItem, SchoolData, User } from '@/lib/types';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
 const STORAGE_KEY = 'sw-school:canonical-data';
 const listeners = new Set<() => void>();
@@ -80,19 +81,58 @@ export function subscribeSchoolData(listener: () => void) {
 }
 
 export function updateSchoolData(updater: (current: SchoolData) => SchoolData) {
-  return publish(updater(snapshot));
+  const next = updater(snapshot);
+  const published = publish(next);
+
+  if (isSupabaseConfigured && supabase) {
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const profiles = next.users
+      .filter(user => uuidPattern.test(user.id))
+      .map(user => ({
+        id: user.id,
+        role: user.role,
+        name: user.name,
+        username: user.username || null,
+        phone: user.phone || null,
+        email: user.email || null,
+        student_id: user.studentId || null,
+        teacher_id: user.teacherId || null,
+        student_number: user.studentNumber || null,
+        student_type: user.studentType || null,
+        class_name: user.class || null,
+        advisory_class: user.advisoryClass || null,
+        department: user.department || null,
+        relationship: user.relationship || null,
+        status: user.status || null,
+        avatar_url: user.avatar || null,
+        address: user.address || null,
+        address_details: user.addressDetails || null,
+        province: user.province || null,
+        district: user.district || null,
+        subdistrict: user.subdistrict || null
+      }));
+
+    if (profiles.length) {
+      supabase.from('profiles').upsert(profiles).then(({ error }) => {
+        if (!error) syncSchoolDataFromSupabase().catch(() => undefined);
+      });
+    }
+  }
+
+  return published;
 }
 
 export function saveSchoolUser(user: User) {
-  return updateSchoolData(current => {
+  const published = updateSchoolData(current => {
     const existing = current.users.find(candidate => candidate.id === user.id);
     const savedUser = existing ? { ...existing, ...user, password: user.password ?? existing.password } : user;
     return { ...current, users: existing ? current.users.map(candidate => candidate.id === user.id ? savedUser : candidate) : [...current.users, savedUser] };
   });
+  return published;
 }
 
 export function deleteSchoolUser(userId: string) {
-  return updateSchoolData(current => {
+  const published = updateSchoolData(current => {
     const users = current.users.filter(user => user.id !== userId).map(user => ({
       ...user,
       childrenIds: user.childrenIds?.filter(childId => childId !== userId),
@@ -100,6 +140,13 @@ export function deleteSchoolUser(userId: string) {
     }));
     return { ...current, users };
   });
+
+  if (isSupabaseConfigured && supabase) {
+    supabase.from('profiles').delete().eq('id', userId).then(({ error }) => {
+      if (!error) syncSchoolDataFromSupabase().catch(() => undefined);
+    });
+  }
+  return published;
 }
 
 export function updateMasterData<K extends keyof SchoolData['masterData']>(key: K, items: SchoolData['masterData'][K]) {
@@ -108,6 +155,76 @@ export function updateMasterData<K extends keyof SchoolData['masterData']>(key: 
 
 export function getUsersByRole(role: User['role']) {
   return snapshot.users.filter(user => user.role === role);
+}
+
+export async function syncSchoolDataFromSupabase() {
+  if (!isSupabaseConfigured || !supabase) return false;
+
+  const [{ data: profiles, error: profilesError }, { data: masterData, error: masterError }, { data: links, error: linksError }] =
+    await Promise.all([
+      supabase.from('profiles').select('*'),
+      supabase.from('master_data').select('*').eq('active', true),
+      supabase.from('parent_student_links').select('parent_id, student_id, relationship')
+    ]);
+
+  if (profilesError || masterError || linksError) {
+    throw profilesError || masterError || linksError;
+  }
+
+  const parentIdsByStudent = new Map<string, string[]>();
+  const childrenIdsByParent = new Map<string, string[]>();
+  for (const link of links || []) {
+    parentIdsByStudent.set(link.student_id, [
+      ...(parentIdsByStudent.get(link.student_id) || []),
+      link.parent_id
+    ]);
+    childrenIdsByParent.set(link.parent_id, [
+      ...(childrenIdsByParent.get(link.parent_id) || []),
+      link.student_id
+    ]);
+  }
+
+  const users: User[] = (profiles || []).map(profile => ({
+    id: profile.id,
+    name: profile.name || profile.username || '',
+    role: profile.role,
+    username: profile.username || undefined,
+    phone: profile.phone || undefined,
+    email: profile.email || undefined,
+    studentId: profile.student_id || undefined,
+    teacherId: profile.teacher_id || undefined,
+    department: profile.department || undefined,
+    advisoryClass: profile.advisory_class || undefined,
+    relationship: profile.relationship || undefined,
+    status: profile.status || undefined,
+    studentType: profile.student_type || undefined,
+    studentNumber: profile.student_number || undefined,
+    class: profile.class_name || undefined,
+    parentIds: parentIdsByStudent.get(profile.id),
+    childrenIds: childrenIdsByParent.get(profile.id),
+    province: profile.province || undefined,
+    district: profile.district || undefined,
+    subdistrict: profile.subdistrict || undefined,
+    address: profile.address || undefined,
+    addressDetails: profile.address_details || undefined,
+    avatar: profile.avatar_url || undefined
+  }));
+
+  const dataByCategory = (category: string) => (masterData || [])
+    .filter(item => item.category === category)
+    .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+    .map(item => ({ id: item.id, name: item.name, active: item.active }));
+
+  publish({
+    users,
+    masterData: {
+      studentLeaveTypes: dataByCategory('student_leave_type'),
+      staffLeaveTypes: dataByCategory('staff_leave_type'),
+      studentStatuses: dataByCategory('student_status'),
+      staffStatuses: dataByCategory('staff_status')
+    }
+  });
+  return true;
 }
 
 export function getLinkedStudents(parentId: string) {

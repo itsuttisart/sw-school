@@ -86,6 +86,15 @@ https://<username>.github.io/sw-school/
   - phone: `0898765432`
   - password: `password123`
 
+## เชื่อมต่อ Supabase
+
+1. สร้างโปรเจกต์ Supabase แล้วคัดลอก Project URL และ anon/public key
+2. สร้างไฟล์ `.env.local` โดยใช้ `.env.example` เป็นแม่แบบ และกำหนด `VITE_SUPABASE_URL` กับ `VITE_SUPABASE_ANON_KEY`
+3. รัน migration ทั้งหมดในโฟลเดอร์ `supabase/migrations` ผ่าน Supabase SQL Editor หรือ Supabase CLI
+4. สร้างผู้ใช้งานใน Supabase Auth และกำหนด role/ข้อมูลโปรไฟล์ในตาราง `public.profiles`
+
+Migration `20261208120000_complete_menu_permissions.sql` เพิ่มตารางเมนูและสิทธิ์เมนูสำหรับ Admin, ครู, นักเรียน และผู้ปกครอง
+
 ## ปัญหาที่พบและแก้ไขแล้ว
 
 - Vite dependency corruption

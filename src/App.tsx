@@ -52,6 +52,9 @@ import { Download } from 'lucide-react';
 import { PinAccess } from '@/components/auth/PinAccess';
 import { clearRememberedUser, getProfiledUser, getSavedPin, getStartupAuth, rememberUser, safeUser, saveUserProfile } from '@/lib/authStore';
 import { saveSchoolUser } from '@/lib/schoolStore';
+import { syncSchoolDataFromSupabase } from '@/lib/schoolStore';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
+import { syncAttendanceFromSupabase } from '@/lib/attendanceStore';
 
 const IOS_INSTALL_PROMPT_KEY = 'sw-school-ios-install-prompt-shown-at';
 const IOS_INSTALL_PROMPT_INTERVAL = 30 * 24 * 60 * 60 * 1000;
@@ -142,6 +145,74 @@ export default function App() {
   const [simulatedUser, setSimulatedUser] = useState<User | null>(null);
   const [currentMenu, setCurrentMenu] = useState<string>('Dashboard');
 
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    syncSchoolDataFromSupabase().catch(() => {
+      // The local fallback remains available if the network or RLS blocks a request.
+    });
+    syncAttendanceFromSupabase().catch(() => {
+      // Attendance remains available from the local cache if Supabase is unreachable.
+    });
+
+    supabase.auth.getSession().then(async ({ data }) => {
+      const sessionUser = data.session?.user;
+      if (!sessionUser) return;
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', sessionUser.id)
+        .single();
+      if (!profile) return;
+      setUser({
+        id: profile.id,
+        name: profile.name || profile.username || '',
+        role: profile.role,
+        username: profile.username || undefined,
+        phone: profile.phone || undefined,
+        email: profile.email || undefined,
+        studentId: profile.student_id || undefined,
+        teacherId: profile.teacher_id || undefined,
+        department: profile.department || undefined,
+        advisoryClass: profile.advisory_class || undefined,
+        relationship: profile.relationship || undefined,
+        status: profile.status || undefined,
+        studentType: profile.student_type || undefined,
+        studentNumber: profile.student_number || undefined,
+        class: profile.class_name || undefined,
+        province: profile.province || undefined,
+        district: profile.district || undefined,
+        subdistrict: profile.subdistrict || undefined,
+        address: profile.address || undefined,
+        addressDetails: profile.address_details || undefined,
+        avatar: profile.avatar_url || undefined
+      });
+    });
+
+    const channels = [
+      supabase.channel('school-profiles-live').on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'profiles' },
+        () => syncSchoolDataFromSupabase().catch(() => undefined)
+      ),
+      supabase.channel('school-master-live').on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'master_data' },
+        () => syncSchoolDataFromSupabase().catch(() => undefined)
+      ),
+      supabase.channel('school-attendance-live').on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'attendance_records' },
+        () => syncAttendanceFromSupabase().catch(() => undefined)
+      )
+    ];
+
+    channels.forEach(channel => channel.subscribe());
+    return () => {
+      channels.forEach(channel => supabase.removeChannel(channel));
+    };
+  }, []);
+
   const handleLogin = (loginUser: User) => {
     const authenticatedUser = getProfiledUser(loginUser);
     setCurrentMenu('Dashboard');
@@ -155,6 +226,9 @@ export default function App() {
 
   const handleLogout = () => {
     clearRememberedUser();
+    if (isSupabaseConfigured && supabase) {
+      supabase.auth.signOut().catch(() => undefined);
+    }
     setUser(null);
     setLockedUser(null);
     setPinSetupUser(null);
