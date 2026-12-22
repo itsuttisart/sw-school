@@ -174,6 +174,7 @@ export default function App() {
         studentId: profile.student_id || undefined,
         teacherId: profile.teacher_id || undefined,
         department: profile.department || undefined,
+        position: profile.position || undefined,
         advisoryClass: profile.advisory_class || undefined,
         relationship: profile.relationship || undefined,
         status: profile.status || undefined,

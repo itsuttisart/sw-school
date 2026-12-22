@@ -121,6 +121,32 @@ where email = 'alias-61646d696e@login.sw-school.invalid';
 
 เมื่อเข้าสู่ระบบแอดมินครั้งแรก ให้เปิดเมนู **ตั้งค่าระบบ > จัดการสิทธิ์/บทบาท** แล้วกำหนดเมนูให้ครู นักเรียน และผู้ปกครองแต่ละบทบาท
 
+### ตั้งค่าการเพิ่มและลบบัญชีผ่านแอดมิน
+
+1. รัน migration ใหม่ `20261222120000_admin_profile_crud.sql` เพื่อเพิ่มฟิลด์ตำแหน่งและสิทธิ์ CRUD สำหรับแอดมิน
+2. ติดตั้ง Supabase CLI และล็อกอินโปรเจกต์:
+
+```bash
+supabase login
+supabase link --project-ref <project-ref>
+```
+
+3. ตั้ง secret `SUPABASE_ANON_KEY` สำหรับ Edge Function (ซึ่ง Supabase จะมีโดยอัตโนมัติใน deployment ส่วนใหญ่):
+
+```bash
+supabase secrets set SUPABASE_ANON_KEY=<anon-key>
+```
+
+4. Deploy Edge Function:
+
+```bash
+supabase functions deploy admin-profile --no-verify-jwt
+```
+
+Edge Function ต้องตรวจ JWT และ role แอดมินภายในฟังก์ชันเอง จึงไม่อนุญาตให้เรียกสร้างหรือลบบัญชีโดยผู้ใช้ทั่วไป ฟังก์ชันใช้ `SUPABASE_SERVICE_ROLE_KEY` บนฝั่ง server เท่านั้น และต้องไม่ใส่ service-role key ในไฟล์ `.env.local` หรือ GitHub Secrets ของตัวแปร `VITE_*`
+
+เมื่อเพิ่มครู ผู้ปกครอง หรือนักเรียนผ่านหน้าจัดการ ระบบจะสร้างบัญชีใน Supabase Auth พร้อมแถว `public.profiles` และกำหนดรหัสผ่านเริ่มต้นที่แอดมินตั้งผ่านหน้าเว็บ การแก้ไขจะอัปเดตโปรไฟล์ และการลบจะลบทั้ง Auth และโปรไฟล์
+
 ## ปัญหาที่พบและแก้ไขแล้ว
 
 - Vite dependency corruption

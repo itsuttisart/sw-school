@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
-import { deleteSchoolUser, updateSchoolData } from '@/lib/schoolStore';
+import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateSchoolData } from '@/lib/schoolStore';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.3/1', 'ม.4/1', 'ม.4/2', 'ม.5/1', 'ม.6/1'];
 
@@ -40,7 +40,7 @@ export function AdminManageStudents() {
     setView('form');
   };
 
-  const handleSaveForm = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSaveForm = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
     const studentId = (form.elements.namedItem('studentId') as HTMLInputElement).value.trim();
@@ -52,7 +52,7 @@ export function AdminManageStudents() {
     const prefix = (form.elements.namedItem('prefix') as HTMLSelectElement).value;
     const status = (form.elements.namedItem('studentStatus') as HTMLSelectElement).value;
     const studentType = (form.elements.namedItem('studentType') as HTMLSelectElement).value;
-    const normalizedId = editingStudent?.id || `student-${studentId}`;
+    const normalizedId = editingStudent?.id;
     const normalizedName = `${prefix === 'กรุณาเลือก' ? '' : `${prefix} `}${firstName} ${lastName}`.trim();
     if (users.some(user => user.role === 'student' && user.studentId === studentId && user.id !== normalizedId)) {
       Swal.fire('รหัสนักเรียนซ้ำ', 'รหัสนักเรียนนี้ถูกใช้งานแล้ว', 'warning');
@@ -66,18 +66,49 @@ export function AdminManageStudents() {
       confirmButtonColor: '#10b981',
       confirmButtonText: 'บันทึก',
       cancelButtonText: 'ยกเลิก'
-    }).then((result) => {
+    }).then(async (result) => {
       if (result.isConfirmed) {
         const existing = users.find(user => user.id === normalizedId);
         const parentIds = parentId ? [parentId] : [];
-        updateSchoolData(current => ({
-          ...current,
-          users: [
-            ...current.users.filter(user => user.id !== normalizedId && user.role !== 'parent'),
-            ...current.users.filter(user => user.role === 'parent').map(parent => ({ ...parent, childrenIds: [...(parent.childrenIds || []).filter(id => id !== normalizedId), ...(parentIds.includes(parent.id) ? [normalizedId] : [])] })),
-            { ...existing, id: normalizedId, role: 'student', name: normalizedName, studentId, class: className, phone, status, studentType, parentIds }
-          ]
-        }));
+
+        if (editingStudent && normalizedId) {
+          saveSchoolUser({ ...existing, id: normalizedId, role: 'student', name: normalizedName, studentId, class: className, phone, status, studentType, parentIds });
+          updateSchoolData(current => ({
+            ...current,
+            users: current.users.map(parent => parent.role === 'parent'
+              ? { ...parent, childrenIds: [...(parent.childrenIds || []).filter(id => id !== normalizedId), ...(parentIds.includes(parent.id) ? [normalizedId] : [])] }
+              : parent)
+          }));
+        } else {
+          if (!studentId) {
+            Swal.fire('ข้อมูลไม่ครบ', 'กรุณากรอกรหัสนักเรียนสำหรับใช้เข้าสู่ระบบ', 'warning');
+            return;
+          }
+          const passwordResult = await Swal.fire({
+            title: 'ตั้งรหัสผ่านเริ่มต้น',
+            input: 'password',
+            inputPlaceholder: 'อย่างน้อย 6 ตัวอักษร',
+            showCancelButton: true,
+            confirmButtonText: 'สร้างบัญชี',
+            cancelButtonText: 'ยกเลิก',
+            confirmButtonColor: '#10b981'
+          });
+          if (!passwordResult.isConfirmed || String(passwordResult.value || '').length < 6) return;
+          try {
+            const id = await createManagedProfile({ role: 'student', name: normalizedName, studentId, class: className, phone, status, studentType, parentIds }, studentId, String(passwordResult.value));
+            if (!id) throw new Error('ไม่สามารถรับ ID บัญชีใหม่ได้');
+            saveSchoolUser({ id, role: 'student', name: normalizedName, studentId, class: className, phone, status, studentType, parentIds });
+            updateSchoolData(current => ({
+              ...current,
+              users: current.users.map(parent => parent.role === 'parent'
+                ? { ...parent, childrenIds: [...(parent.childrenIds || []).filter(childId => childId !== id), ...(parentIds.includes(parent.id) ? [id] : [])] }
+                : parent)
+            }));
+          } catch (error) {
+            Swal.fire('สร้างบัญชีไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+            return;
+          }
+        }
         Swal.fire('สำเร็จ!', 'บันทึกข้อมูลเรียบร้อยแล้ว', 'success');
         setView('list');
       }
@@ -134,7 +165,9 @@ export function AdminManageStudents() {
       confirmButtonText: 'ลบข้อมูล'
     }).then((result) => {
       if (result.isConfirmed) {
-        deleteSchoolUser(String(id));
+        deleteManagedProfile(String(id)).catch((error) => {
+          Swal.fire('ลบข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+        });
         Swal.fire('ลบสำเร็จ!', '', 'success');
       }
     });

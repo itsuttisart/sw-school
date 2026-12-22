@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
-import { deleteSchoolUser, saveSchoolUser } from '@/lib/schoolStore';
+import { createManagedProfile, deleteManagedProfile, saveSchoolUser } from '@/lib/schoolStore';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.2/3', 'ม.3/1', 'ม.3/2', 'ม.4/1', 'ม.5/1', 'ม.6/1'];
 
@@ -38,7 +38,7 @@ export function AdminManageParents() {
     setIsModalOpen(true);
   };
 
-  const handleSaveModal = (e: React.FormEvent) => {
+  const handleSaveModal = async (e: React.FormEvent) => {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
     
@@ -108,7 +108,9 @@ export function AdminManageParents() {
       confirmButtonText: 'ลบข้อมูล'
     }).then((result) => {
       if (result.isConfirmed) {
-        deleteSchoolUser(id);
+        deleteManagedProfile(id).catch((error) => {
+          Swal.fire('ลบข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+        });
         Swal.fire('ลบสำเร็จ!', '', 'success');
       }
     });

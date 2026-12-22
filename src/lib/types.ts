@@ -16,6 +16,7 @@ export interface User {
   studentId?: string; // student
   teacherId?: string;
   department?: string;
+  position?: string;
   advisoryClass?: string;
   parentIds?: string[];
   relationship?: string;

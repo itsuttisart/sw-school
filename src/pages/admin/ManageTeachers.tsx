@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
-import { deleteSchoolUser, saveSchoolUser } from '@/lib/schoolStore';
+import { createManagedProfile, deleteManagedProfile, saveSchoolUser } from '@/lib/schoolStore';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.2/3', 'ม.3/1', 'ม.3/2', 'ม.4/1', 'ม.5/1', 'ม.6/1'];
 
@@ -34,7 +34,7 @@ export function AdminManageTeachers() {
     setIsModalOpen(true);
   };
 
-  const handleSaveModal = (e: React.FormEvent) => {
+  const handleSaveModal = async (e: React.FormEvent) => {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
     
@@ -49,11 +49,33 @@ export function AdminManageTeachers() {
     const status = (form.elements.namedItem('t-status') as HTMLSelectElement).value;
 
     if (editingTeacher) {
-      saveSchoolUser({ ...editingTeacher, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, status });
+      saveSchoolUser({ ...editingTeacher, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position: newRole, status });
       Swal.fire('สำเร็จ', 'แก้ไขข้อมูลครูเรียบร้อยแล้ว', 'success');
     } else {
-      saveSchoolUser({ id: `teacher-${newId}`, role: 'teacher', name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, advisoryClass: 'ไม่มี', status });
-      Swal.fire('สำเร็จ', 'เพิ่มข้อมูลครูเรียบร้อยแล้ว', 'success');
+      if (!newPhone) {
+        Swal.fire('ข้อมูลไม่ครบ', 'กรุณากรอกเบอร์โทรสำหรับใช้เข้าสู่ระบบ', 'warning');
+        return;
+      }
+      const passwordResult = await Swal.fire({
+        title: 'ตั้งรหัสผ่านเริ่มต้น',
+        input: 'password',
+        inputPlaceholder: 'อย่างน้อย 6 ตัวอักษร',
+        inputAttributes: { autocapitalize: 'off', autocorrect: 'off' },
+        showCancelButton: true,
+        confirmButtonText: 'สร้างบัญชี',
+        cancelButtonText: 'ยกเลิก',
+        confirmButtonColor: '#10b981'
+      });
+      if (!passwordResult.isConfirmed || String(passwordResult.value || '').length < 6) return;
+      try {
+        const id = await createManagedProfile({ role: 'teacher', name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position: newRole, advisoryClass: 'ไม่มี', status }, newPhone, String(passwordResult.value));
+        if (!id) throw new Error('ไม่สามารถรับ ID บัญชีใหม่ได้');
+        saveSchoolUser({ id, role: 'teacher', name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position: newRole, advisoryClass: 'ไม่มี', status });
+        Swal.fire('สำเร็จ', 'เพิ่มข้อมูลครูและบัญชีเข้าสู่ระบบเรียบร้อยแล้ว', 'success');
+      } catch (error) {
+        Swal.fire('สร้างบัญชีไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+        return;
+      }
     }
     setIsModalOpen(false);
   };
@@ -108,7 +130,9 @@ export function AdminManageTeachers() {
       confirmButtonText: 'ลบข้อมูล'
     }).then((result) => {
       if (result.isConfirmed) {
-        deleteSchoolUser(String(id));
+        deleteManagedProfile(String(id)).catch((error) => {
+          Swal.fire('ลบข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+        });
         Swal.fire('ลบสำเร็จ!', '', 'success');
       }
     });

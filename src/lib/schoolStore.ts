@@ -102,6 +102,7 @@ export function updateSchoolData(updater: (current: SchoolData) => SchoolData) {
         class_name: user.class || null,
         advisory_class: user.advisoryClass || null,
         department: user.department || null,
+        position: user.position || null,
         relationship: user.relationship || null,
         status: user.status || null,
         avatar_url: user.avatar || null,
@@ -129,6 +130,48 @@ export function saveSchoolUser(user: User) {
     return { ...current, users: existing ? current.users.map(candidate => candidate.id === user.id ? savedUser : candidate) : [...current.users, savedUser] };
   });
   return published;
+}
+
+export async function createManagedProfile(user: Omit<User, 'id'> & Partial<Pick<User, 'id'>>, identifier: string, password: string) {
+  if (!isSupabaseConfigured || !supabase) return null;
+  const { data, error } = await supabase.functions.invoke('admin-profile', {
+    body: {
+      action: 'create',
+      identifier,
+      password,
+      role: user.role,
+      name: user.name,
+      phone: user.phone,
+      email: user.email,
+      studentId: user.studentId,
+      teacherId: user.teacherId,
+      studentNumber: user.studentNumber,
+      studentType: user.studentType,
+      className: user.class,
+      advisoryClass: user.advisoryClass,
+      department: user.department,
+      position: user.position,
+      relationship: user.relationship,
+      status: user.status,
+      address: user.address,
+      addressDetails: user.addressDetails,
+      province: user.province,
+      district: user.district,
+      subdistrict: user.subdistrict,
+    }
+  });
+  if (error) throw error;
+  return data?.id as string | undefined;
+}
+
+export async function deleteManagedProfile(userId: string) {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.functions.invoke('admin-profile', {
+      body: { action: 'delete', id: userId }
+    });
+    if (error) throw error;
+  }
+  deleteSchoolUser(userId);
 }
 
 export function deleteSchoolUser(userId: string) {
@@ -194,6 +237,7 @@ export async function syncSchoolDataFromSupabase() {
     studentId: profile.student_id || undefined,
     teacherId: profile.teacher_id || undefined,
     department: profile.department || undefined,
+    position: profile.position || undefined,
     advisoryClass: profile.advisory_class || undefined,
     relationship: profile.relationship || undefined,
     status: profile.status || undefined,

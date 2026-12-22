@@ -10,6 +10,7 @@ export function AdminDashboard() {
   const attendance = useAttendanceSnapshot();
   const students = users.filter(user => user.role === 'student');
   const parents = users.filter(user => user.role === 'parent');
+  const teachers = users.filter(user => user.role === 'teacher');
   const classes = new Set(students.map(student => student.class).filter(Boolean));
   const schedules = readLocalData<Array<{ subject?: string }>>('sw-school:schedules', []);
   const subjects = new Set(schedules.map(entry => entry.subject).filter(Boolean));
@@ -151,7 +152,7 @@ export function AdminDashboard() {
       {/* Shortcuts */}
       <div className="md:col-span-7 bg-white rounded-3xl p-6 shadow-sm border border-slate-200 flex flex-col">
         <h3 className="font-bold text-slate-800 mb-6 flex items-center gap-2">
-          ⚡ ทางลัดจัดการระบบ
+          ทางลัดจัดการระบบ
         </h3>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 flex-1">
           <MenuBtn icon={<UserCheck />} label="ผู้ปกครอง" color="blue" />
@@ -165,33 +166,23 @@ export function AdminDashboard() {
       {/* Recent Activity */}
       <div className="md:col-span-5 bg-white rounded-3xl p-6 shadow-sm border border-slate-200 flex flex-col min-h-80 md:h-100">
         <h3 className="font-bold text-slate-800 mb-6 flex items-center gap-2">
-          🔔 กิจกรรมล่าสุด
+          กิจกรรมล่าสุด
         </h3>
-        <div className="space-y-4 md:flex-1 md:overflow-y-auto md:pr-2">
-          <ActivityItem 
-            title="อัปเดตระบบสารบรรณ V.2.1" 
-            desc="ดำเนินการเสร็จสิ้นโดย Admin"
-            time="10 นาทีที่แล้ว"
-            type="system"
-          />
-          <ActivityItem 
-            title="เพิ่มรายวิชาใหม่ 5 วิชา" 
-            desc="หมวดหมู่วิทยาศาสตร์และเทคโนโลยี"
-            time="1 ชม. ที่แล้ว"
-            type="academic"
-          />
-          <ActivityItem 
-            title="ประกาศ: กำหนดการสอบปลายภาค" 
-            desc="แจ้งเตือนไปยังครูและนักเรียนทั้งหมด"
-            time="3 ชม. ที่แล้ว"
-            type="announcement"
-          />
-          <ActivityItem 
-            title="สำรองข้อมูลประจำสัปดาห์" 
-            desc="Database backup completed"
-            time="12 ชม. ที่แล้ว"
-            type="system"
-          />
+        <div className="space-y-3 md:flex-1 md:overflow-y-auto md:pr-2">
+          {users.slice(-6).reverse().map((user) => (
+            <ActivityItem
+              key={user.id}
+              title={user.role === 'student' ? `นักเรียน ${user.name}` : user.role === 'teacher' ? `ครู/บุคลากร ${user.name}` : user.role === 'parent' ? `ผู้ปกครอง ${user.name}` : `ผู้ดูแลระบบ ${user.name}`}
+              desc={user.role === 'student' ? `รหัส ${user.studentId || '-'} · ${user.class || 'ยังไม่ระบุห้อง'}` : user.role === 'teacher' ? `${user.position || user.department || 'ยังไม่ระบุตำแหน่ง'} · ${user.phone || '-'}` : user.role === 'parent' ? `เบอร์ติดต่อ ${user.phone || '-'} · ความสัมพันธ์ ${user.relationship || '-'}` : 'บัญชีผู้ดูแลระบบ'}
+              time="ข้อมูลจากฐานข้อมูล"
+              type={user.role === 'student' ? 'academic' : user.role === 'teacher' ? 'system' : 'announcement'}
+            />
+          ))}
+          {users.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
+              ยังไม่มีข้อมูลผู้ใช้ในระบบ
+            </div>
+          )}
         </div>
       </div>
 
