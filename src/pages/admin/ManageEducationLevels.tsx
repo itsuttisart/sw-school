@@ -76,7 +76,7 @@ export function AdminManageEducationLevels() {
     });
   };
 
-  const handleEdit = (level: typeof MOCK_LEVELS[0]) => {
+  const handleEdit = (level: { id: string; name: string; abbr: string; status: boolean }) => {
     Swal.fire({
       title: 'แก้ไขระดับการศึกษา',
       html: `

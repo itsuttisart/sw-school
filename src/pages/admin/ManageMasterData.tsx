@@ -173,9 +173,9 @@ export function AdminManageMasterData() {
                 <td className="px-6 py-3 text-center border-r border-slate-200">
                   <button 
                     onClick={() => toggleStatus(item.id)}
-                    className={`inline-flex items-center justify-center w-6 h-6 rounded ${item.status ? 'bg-emerald-500 text-white hover:bg-emerald-600' : 'bg-slate-200 text-slate-400 hover:bg-slate-300'}`}
+                    className={`inline-flex items-center justify-center w-6 h-6 rounded ${item.active ? 'bg-emerald-500 text-white hover:bg-emerald-600' : 'bg-slate-200 text-slate-400 hover:bg-slate-300'}`}
                   >
-                    {item.status && <Check size={14} strokeWidth={3} />}
+                    {item.active && <Check size={14} strokeWidth={3} />}
                   </button>
                 </td>
                 <td className="px-6 py-3 text-center">

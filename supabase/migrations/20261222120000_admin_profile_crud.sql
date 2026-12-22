@@ -3,6 +3,22 @@ begin;
 alter table public.profiles
   add column if not exists position text;
 
+alter table public.profiles
+  add column if not exists prefix text,
+  add column if not exists name_en text,
+  add column if not exists last_name_en text,
+  add column if not exists national_id text,
+  add column if not exists birth_date date,
+  add column if not exists house_no text,
+  add column if not exists moo text,
+  add column if not exists soi text,
+  add column if not exists street text,
+  add column if not exists postal_code text,
+  add column if not exists card_id text,
+  add column if not exists reference_id text,
+  add column if not exists show_mobile_phone boolean not null default true,
+  add column if not exists show_email boolean not null default true;
+
 alter table public.school_settings
   add column if not exists admin_settings jsonb not null default '{}'::jsonb;
 

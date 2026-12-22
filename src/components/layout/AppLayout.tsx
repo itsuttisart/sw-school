@@ -202,6 +202,8 @@ const getMobileNavItems = (role: string): MenuItem[] => {
 
 export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange, simulatedUser, onSimulateUser }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [simulationRole, setSimulationRole] = useState<User['role'] | ''>('');
+  const [simulationSearch, setSimulationSearch] = useState('');
   const [allowedRoutes, setAllowedRoutes] = useState<Set<string>>(new Set());
   const [schoolLogo, setSchoolLogo] = useState(() => readLocalData<{ logo?: string }>('sw-school:school-info', {}).logo || '');
 
@@ -349,22 +351,48 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
              {user.role === 'admin' && onSimulateUser && (
                 <div className="flex items-center gap-2 bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-100">
                   <span className="text-xs font-bold text-indigo-700">จำลองมุมมองข้อมูล:</span>
-                  <select 
+                  <select
                     className="text-xs border border-indigo-200 rounded p-1 bg-white text-indigo-900 font-medium outline-none"
-                    value={simulatedUser ? simulatedUser.role : ''}
-                    onChange={(e) => {
-                       const role = e.target.value;
-                       if (!role) onSimulateUser(null);
-                       else if (role === 'teacher') onSimulateUser(getUsersByRole('teacher')[0] || null);
-                       else if (role === 'student') onSimulateUser(getUsersByRole('student')[0] || null);
-                       else if (role === 'parent') onSimulateUser(getUsersByRole('parent')[0] || null);
+                    value={simulationRole}
+                    onChange={(event) => {
+                      const role = event.target.value as User['role'] | '';
+                      setSimulationRole(role);
+                      setSimulationSearch('');
+                      if (!role) onSimulateUser(null);
                     }}
                   >
                     <option value="">(ตัวเอง)</option>
-                    <option value="teacher">ครู (สมใจ)</option>
-                    <option value="student">นักเรียน (สมชาย)</option>
-                    <option value="parent">ผู้ปกครอง (สมชาย)</option>
+                    <option value="teacher">ครู</option>
+                    <option value="student">นักเรียน</option>
+                    <option value="parent">ผู้ปกครอง</option>
                   </select>
+                  {simulationRole && (
+                    <>
+                      <input
+                        list="simulation-users"
+                        value={simulationSearch}
+                        onChange={(event) => {
+                          const search = event.target.value;
+                          setSimulationSearch(search);
+                          const candidates = getUsersByRole(simulationRole);
+                          const found = candidates.find(candidate => {
+                            const haystack = `${candidate.name} ${candidate.phone || ''} ${candidate.studentId || ''} ${candidate.teacherId || ''} ${candidate.username || ''}`.toLowerCase();
+                            return haystack.includes(search.toLowerCase()) || search === candidate.name;
+                          });
+                          onSimulateUser(found || null);
+                        }}
+                        placeholder="ค้นหาชื่อ / รหัส / เบอร์"
+                        className="w-44 text-xs border border-indigo-200 rounded p-1.5 bg-white text-indigo-900 outline-none"
+                      />
+                      <datalist id="simulation-users">
+                        {getUsersByRole(simulationRole).map(candidate => (
+                          <option key={candidate.id} value={candidate.name}>
+                            {[candidate.studentId, candidate.teacherId, candidate.phone].filter(Boolean).join(' · ')}
+                          </option>
+                        ))}
+                      </datalist>
+                    </>
+                  )}
                 </div>
              )}
              <Button variant="ghost" size="icon" className="text-slate-500 rounded-lg bg-slate-50 hover:bg-slate-100">

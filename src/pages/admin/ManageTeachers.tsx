@@ -6,6 +6,7 @@ import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateManagedProfile } from '@/lib/schoolStore';
 import { csvRowsToObjects } from '@/lib/csv';
+import * as XLSX from 'xlsx';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.2/3', 'ม.3/1', 'ม.3/2', 'ม.4/1', 'ม.5/1', 'ม.6/1'];
 
@@ -39,20 +40,42 @@ export function AdminManageTeachers() {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
     
-    // Construct new teacher object
-    const newName = (form.elements.namedItem('t-firstname') as HTMLInputElement).value + ' ' + (form.elements.namedItem('t-lastname') as HTMLInputElement).value;
+    const prefix = (form.elements.namedItem('t-prefix') as HTMLSelectElement)?.value || '';
+    const firstName = (form.elements.namedItem('t-firstname') as HTMLInputElement).value.trim();
+    const lastName = (form.elements.namedItem('t-lastname') as HTMLInputElement).value.trim();
+    const newName = `${prefix ? `${prefix} ` : ''}${firstName} ${lastName}`.trim();
     const newPhone = (form.elements.namedItem('t-phone') as HTMLInputElement).value;
     const newId = (form.elements.namedItem('t-ref') as HTMLInputElement).value.trim() || editingTeacher?.teacherId || `T${Date.now()}`;
     const newEmail = (form.elements.namedItem('t-email') as HTMLInputElement).value || '-';
     // Mapped fields for simple table display based on the UI
     // department is not in the form explicitly, we can use "บทบาท" or just keep default
     const newRole = (form.elements.namedItem('t-role') as HTMLSelectElement).value;
+    const position = (form.elements.namedItem('t-position') as HTMLSelectElement)?.value || newRole;
     const status = (form.elements.namedItem('t-status') as HTMLSelectElement).value;
+    const extra = {
+      prefix,
+      nameEn: (form.elements.namedItem('t-firstname_en') as HTMLInputElement)?.value.trim(),
+      lastNameEn: (form.elements.namedItem('t-lastname_en') as HTMLInputElement)?.value.trim(),
+      nationalId: (form.elements.namedItem('t-idcard') as HTMLInputElement)?.value.trim(),
+      birthDate: (form.elements.namedItem('t-birthdate') as HTMLInputElement)?.value.trim(),
+      houseNo: (form.elements.namedItem('t-houseno') as HTMLInputElement)?.value.trim(),
+      moo: (form.elements.namedItem('t-moo') as HTMLInputElement)?.value.trim(),
+      soi: (form.elements.namedItem('t-soi') as HTMLInputElement)?.value.trim(),
+      street: (form.elements.namedItem('t-street') as HTMLInputElement)?.value.trim(),
+      subdistrict: (form.elements.namedItem('t-subdistrict') as HTMLInputElement)?.value.trim(),
+      district: (form.elements.namedItem('t-district') as HTMLInputElement)?.value.trim(),
+      province: (form.elements.namedItem('t-province') as HTMLSelectElement)?.value,
+      postalCode: (form.elements.namedItem('t-zipcode') as HTMLInputElement)?.value.trim(),
+      cardId: (form.elements.namedItem('t-cardid') as HTMLInputElement)?.value.trim(),
+      referenceId: newId,
+      showMobilePhone: (form.elements.namedItem('t-show-phone') as HTMLInputElement)?.checked,
+      showEmail: (form.elements.namedItem('t-show-email') as HTMLInputElement)?.checked,
+    };
 
     if (editingTeacher) {
       try {
-        await updateManagedProfile({ ...editingTeacher, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position: newRole, status }, newPhone);
-        saveSchoolUser({ ...editingTeacher, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position: newRole, status });
+        await updateManagedProfile({ ...editingTeacher, ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position, status }, newPhone);
+        saveSchoolUser({ ...editingTeacher, ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position, status });
         Swal.fire('สำเร็จ', 'แก้ไขข้อมูลครูเรียบร้อยแล้ว', 'success');
       } catch (error) {
         Swal.fire('แก้ไขข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
@@ -75,9 +98,9 @@ export function AdminManageTeachers() {
       });
       if (!passwordResult.isConfirmed || String(passwordResult.value || '').length < 6) return;
       try {
-        const id = await createManagedProfile({ role: 'teacher', name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position: newRole, advisoryClass: 'ไม่มี', status }, newPhone, String(passwordResult.value));
+        const id = await createManagedProfile({ role: 'teacher', ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position, advisoryClass: 'ไม่มี', status }, newPhone, String(passwordResult.value));
         if (!id) throw new Error('ไม่สามารถรับ ID บัญชีใหม่ได้');
-        saveSchoolUser({ id, role: 'teacher', name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position: newRole, advisoryClass: 'ไม่มี', status });
+        saveSchoolUser({ id, role: 'teacher', ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position, advisoryClass: 'ไม่มี', status });
         Swal.fire('สำเร็จ', 'เพิ่มข้อมูลครูและบัญชีเข้าสู่ระบบเรียบร้อยแล้ว', 'success');
       } catch (error) {
         Swal.fire('สร้างบัญชีไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
@@ -89,11 +112,11 @@ export function AdminManageTeachers() {
 
   const handleImportExcel = () => {
     Swal.fire({
-      title: 'นำเข้าข้อมูลครูจาก CSV',
+      title: 'นำเข้าข้อมูลครูจาก Excel',
       html: `
         <div class="text-sm text-slate-500 mb-2">กรุณาเลือกไฟล์ .xlsx หรือ .csv</div>
        <div class="mb-4">
-         <a href="#" onclick="event.preventDefault(); alert('ดาวน์โหลดไฟล์แม่แบบ (Template) เรียบร้อย');" class="text-xs text-blue-600 hover:underline flex items-center justify-center gap-1">
+         <a id="download-personnel-template" href="#" class="text-xs text-blue-600 hover:underline flex items-center justify-center gap-1">
            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
            ดาวน์โหลดไฟล์แม่แบบ (Template)
          </a>
@@ -104,6 +127,17 @@ export function AdminManageTeachers() {
       confirmButtonText: 'อัปโหลด',
       cancelButtonText: 'ยกเลิก',
       confirmButtonColor: '#10b981',
+      didOpen: () => {
+        document.getElementById('download-personnel-template')?.addEventListener('click', event => {
+          event.preventDefault();
+          const headers = ['*คำนำหน้าชื่อ','*ชื่อ','*นามสกุล','คำหน้าชื่อ(EN)','ชื่อ(EN)','นามสกุลชื่อ(EN)','*ตำแหน่ง','*เบอร์โทรศัพท์มือถือ','E-Mail','*บทบาท','เลขบัตรประชาชน','วัน/เดือน/ปี เกิด','ที่อยู่บ้านเลขที่','หมู่ที่','ซอย','ถนน','แขวง/ตำบล','เขต/อำเภอ','จังหวัด','รหัสจังหวัด','รหัสไปรษณีย์','สถานะ','รหัสบัตร','รหัสอ้างอิง'];
+          const title = ['ข้อมูลบุคลากรส่วนที่ 1','','','','','','','','','','ข้อมูลบุคลากรส่วนที่ 2','','','','','','','','','','','','',''];
+          const sheet = XLSX.utils.aoa_to_sheet([title, headers]);
+          const workbook = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(workbook, sheet, 'Sheet1');
+          XLSX.writeFile(workbook, 'นำเข้าข้อมูลบุคลากร.xlsx');
+        });
+      },
       preConfirm: () => {
         const fileInput = document.getElementById('excel-file') as HTMLInputElement;
         if (!fileInput.files || fileInput.files.length === 0) {
@@ -114,18 +148,63 @@ export function AdminManageTeachers() {
     }).then(async (result) => {
       if (!result.isConfirmed) return;
       const file = result.value as File;
-      const text = await file.text();
-      const rows = csvRowsToObjects(text);
+      let rows: Record<string, unknown>[] = [];
+      if (/\.xlsx$/i.test(file.name)) {
+        const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { range: 1, defval: '' });
+      } else {
+        rows = csvRowsToObjects(await file.text()) as unknown as Record<string, unknown>[];
+      }
+
+      const passwordResult = await Swal.fire({
+        title: 'รหัสผ่านเริ่มต้นสำหรับผู้ที่นำเข้า',
+        input: 'password',
+        inputValue: 'Password123!',
+        inputPlaceholder: 'อย่างน้อย 6 ตัวอักษร',
+        showCancelButton: true,
+        confirmButtonText: 'เริ่มนำเข้า',
+        confirmButtonColor: '#10b981'
+      });
+      if (!passwordResult.isConfirmed || String(passwordResult.value || '').length < 6) return;
+
+      const clean = (value: unknown) => String(value ?? '').trim();
+      const get = (row: Record<string, unknown>, ...keys: string[]) => {
+        const keyMap = Object.keys(row).reduce<Record<string, string>>((map, key) => {
+          map[key.replace(/[*()]/g, '').replace(/\s+/g, '').toLowerCase()] = key;
+          return map;
+        }, {});
+        for (const key of keys) {
+          const normalized = key.replace(/[*()]/g, '').replace(/\s+/g, '').toLowerCase();
+          if (keyMap[normalized]) return clean(row[keyMap[normalized]]);
+        }
+        return '';
+      };
+
       let success = 0;
       let failed = 0;
       for (const row of rows) {
-        const phone = row.phone || '';
-        const name = row.name || '';
-        const teacherId = row.teacher_id || row.teacherid || '';
-        if (!phone || !name) { failed += 1; continue; }
+        const prefix = get(row, 'คำนำหน้าชื่อ');
+        const firstName = get(row, 'ชื่อ');
+        const lastName = get(row, 'นามสกุล');
+        const phone = get(row, 'เบอร์โทรศัพท์มือถือ');
+        const position = get(row, 'ตำแหน่ง');
+        const name = `${prefix ? `${prefix} ` : ''}${firstName} ${lastName}`.trim();
+        if (!phone || !firstName || !lastName) { failed += 1; continue; }
         try {
-          const id = await createManagedProfile({ role: 'teacher', name, phone, teacherId, email: row.email || undefined, department: row.department || row.position || undefined, position: row.position || row.department || undefined, advisoryClass: row.advisory_class || 'ไม่มี', status: row.status || 'ปฏิบัติงานปกติ' }, phone, row.password || 'Password123!');
-          if (id) { saveSchoolUser({ id, role: 'teacher', name, phone, teacherId, email: row.email || undefined, department: row.department || row.position || undefined, position: row.position || row.department || undefined, advisoryClass: row.advisory_class || 'ไม่มี', status: row.status || 'ปฏิบัติงานปกติ' }); success += 1; }
+          const teacherId = get(row, 'รหัสอ้างอิง');
+          const user: Parameters<typeof createManagedProfile>[0] & Record<string, unknown> = {
+            role: 'teacher', name, phone, teacherId, email: get(row, 'E-Mail') || undefined,
+            department: position, position,
+            prefix, nameEn: get(row, 'ชื่อ(EN)'), lastNameEn: get(row, 'นามสกุลชื่อ(EN)'),
+            nationalId: get(row, 'เลขบัตรประชาชน'), birthDate: get(row, 'วัน/เดือน/ปี เกิด'),
+            houseNo: get(row, 'ที่อยู่บ้านเลขที่'), moo: get(row, 'หมู่ที่'), soi: get(row, 'ซอย'), street: get(row, 'ถนน'),
+            subdistrict: get(row, 'แขวง/ตำบล'), district: get(row, 'เขต/อำเภอ'), province: get(row, 'จังหวัด'), postalCode: get(row, 'รหัสไปรษณีย์'),
+            cardId: get(row, 'รหัสบัตร'), referenceId: teacherId,
+            status: get(row, 'สถานะ') || 'ปฏิบัติงานปกติ', advisoryClass: 'ไม่มี'
+          };
+          const id = await createManagedProfile(user, phone, String(passwordResult.value));
+          if (id) { saveSchoolUser({ ...user, id }); success += 1; }
         } catch { failed += 1; }
       }
       Swal.fire('นำเข้าข้อมูลครู', `สำเร็จ ${success} รายการ · ไม่สำเร็จ ${failed} รายการ`, failed ? 'warning' : 'success');
@@ -265,16 +344,12 @@ export function AdminManageTeachers() {
                 <div className="md:col-span-5 space-y-4">
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">ตำแหน่ง</label>
-                    <select className="col-span-2 rounded-md border border-slate-200 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white">
-                      <option value="">กรุณาเลือก</option>
-                      <option value="ครูประจำการ">ครูประจำการ</option>
-                      <option value="ครูอัตราจ้าง">ครูอัตราจ้าง</option>
-                    </select>
+                    <Input name="t-position" defaultValue={editingTeacher?.position || editingTeacher?.department || ''} placeholder="เช่น ครูประจำการ" className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">คำนำหน้า</label>
                     <div className="col-span-2 flex gap-2">
-                      <select className="flex-1 rounded-md border border-slate-200 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white">
+                      <select name="t-prefix" defaultValue={editingTeacher?.prefix || ''} className="flex-1 rounded-md border border-slate-200 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white">
                         <option value="">กรุณาเลือก</option>
                         <option value="นาย">นาย</option>
                         <option value="นาง">นาง</option>
@@ -289,30 +364,27 @@ export function AdminManageTeachers() {
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">ชื่อ (EN)</label>
-                    <Input name="t-firstname_en" className="col-span-2" />
+                    <Input name="t-firstname_en" defaultValue={editingTeacher?.nameEn || ''} className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">เลขบัตรประชาชน</label>
-                    <Input name="t-idcard" className="col-span-2" />
+                    <Input name="t-idcard" defaultValue={editingTeacher?.nationalId || ''} className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">ที่อยู่บ้านเลขที่</label>
-                    <Input name="t-houseno" className="col-span-2" />
+                    <Input name="t-houseno" defaultValue={editingTeacher?.houseNo || ''} className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">ซอย</label>
-                    <Input name="t-soi" className="col-span-2" />
+                    <Input name="t-soi" defaultValue={editingTeacher?.soi || ''} className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">แขวง/ตำบล</label>
-                    <Input name="t-subdistrict" className="col-span-2" />
+                    <Input name="t-subdistrict" defaultValue={editingTeacher?.subdistrict || ''} className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">จังหวัด</label>
-                    <select className="col-span-2 rounded-md border border-slate-200 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white">
-                      <option value="">กรุณาเลือก</option>
-                      <option value="กทม.">กรุงเทพมหานคร</option>
-                    </select>
+                    <Input name="t-province" defaultValue={editingTeacher?.province || ''} placeholder="ชื่อจังหวัด" className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">เบอร์โทรศัพท์มือถือ</label>
@@ -321,16 +393,16 @@ export function AdminManageTeachers() {
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2 text-[11px] leading-tight">แสดงเบอร์มือถือบนระบบมือถือ</label>
                     <div className="col-span-2 flex items-center h-full">
-                      <input type="checkbox" className="w-5 h-5 rounded border-slate-300 text-pink-600 focus:ring-pink-500" />
+                      <input name="t-show-phone" type="checkbox" defaultChecked={editingTeacher?.showMobilePhone ?? true} className="w-5 h-5 rounded border-slate-300 text-pink-600 focus:ring-pink-500" />
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">รหัสผ่าน</label>
-                    <Input type="password" required className="col-span-2 border-pink-500 focus:ring-pink-500" />
+                    <Input type="password" className="col-span-2 border-pink-500 focus:ring-pink-500" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">ยืนยันรหัสผ่าน</label>
-                    <Input type="password" required className="col-span-2 border-pink-500 focus:ring-pink-500" />
+                    <Input type="password" className="col-span-2 border-pink-500 focus:ring-pink-500" />
                   </div>
                 </div>
 
@@ -342,7 +414,7 @@ export function AdminManageTeachers() {
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">รหัสบัตร</label>
-                    <Input name="t-cardid" className="col-span-2 bg-slate-100" readOnly />
+                    <Input name="t-cardid" defaultValue={editingTeacher?.cardId || ''} className="col-span-2 bg-slate-100" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">นามสกุล</label>
@@ -350,27 +422,27 @@ export function AdminManageTeachers() {
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">นามสกุล (EN)</label>
-                    <Input name="t-lastname_en" className="col-span-2" />
+                    <Input name="t-lastname_en" defaultValue={editingTeacher?.lastNameEn || ''} className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">วัน/เดือน/ปี เกิด</label>
-                    <Input placeholder="14/09/2569" className="col-span-2" />
+                    <Input name="t-birthdate" defaultValue={editingTeacher?.birthDate || ''} placeholder="14/09/2569" className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">หมู่ที่</label>
-                    <Input name="t-moo" className="col-span-2" />
+                    <Input name="t-moo" defaultValue={editingTeacher?.moo || ''} className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">ถนน</label>
-                    <Input name="t-street" className="col-span-2" />
+                    <Input name="t-street" defaultValue={editingTeacher?.street || ''} className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">เขต /อำเภอ</label>
-                    <Input name="t-district" className="col-span-2" />
+                    <Input name="t-district" defaultValue={editingTeacher?.district || ''} className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">รหัสไปรษณีย์</label>
-                    <Input name="t-zipcode" className="col-span-2" />
+                    <Input name="t-zipcode" defaultValue={editingTeacher?.postalCode || ''} className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">อีเมล</label>
@@ -379,7 +451,7 @@ export function AdminManageTeachers() {
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2 text-[11px] leading-tight">แสดงอีเมล์บนระบบมือถือ</label>
                     <div className="col-span-2 flex items-center h-full">
-                      <input type="checkbox" className="w-5 h-5 rounded border-slate-300 text-pink-600 focus:ring-pink-500" />
+                      <input name="t-show-email" type="checkbox" defaultChecked={editingTeacher?.showEmail ?? true} className="w-5 h-5 rounded border-slate-300 text-pink-600 focus:ring-pink-500" />
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">

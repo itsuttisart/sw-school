@@ -175,6 +175,20 @@ export default function App() {
         teacherId: profile.teacher_id || undefined,
         department: profile.department || undefined,
         position: profile.position || undefined,
+        prefix: profile.prefix || undefined,
+        nameEn: profile.name_en || undefined,
+        lastNameEn: profile.last_name_en || undefined,
+        nationalId: profile.national_id || undefined,
+        birthDate: profile.birth_date || undefined,
+        houseNo: profile.house_no || undefined,
+        moo: profile.moo || undefined,
+        soi: profile.soi || undefined,
+        street: profile.street || undefined,
+        postalCode: profile.postal_code || undefined,
+        cardId: profile.card_id || undefined,
+        referenceId: profile.reference_id || undefined,
+        showMobilePhone: profile.show_mobile_phone ?? true,
+        showEmail: profile.show_email ?? true,
         advisoryClass: profile.advisory_class || undefined,
         relationship: profile.relationship || undefined,
         status: profile.status || undefined,
@@ -375,8 +389,7 @@ export default function App() {
       return <StudentDashboard user={user} />;
     }
     if (user.role === 'parent') {
-      if (currentMenu === 'ข้อมูลบุตร' || currentMenu === 'ข้อมูลส่วนตัว' && user.role === 'parent') return <StudentProfile user={user} />;
-      if (currentMenu === 'ข้อมูลส่วนตัว' && user.role === 'student') return <StudentProfile user={user} />;
+      if (currentMenu === 'ข้อมูลบุตร' || currentMenu === 'ข้อมูลส่วนตัว') return <StudentProfile user={user} />;
       if (currentMenu === 'การมาเรียน') return <StudentAttendance user={user} />;
       if (currentMenu === 'คะแนน' || currentMenu === 'ผลการเรียน') return <StudentGrades user={user} />;
       if (currentMenu === 'ตารางเรียน') return <StudentSchedule user={user} />;
