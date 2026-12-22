@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { CalendarDays, Check, Clock, FileText, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { readLocalData, writeLocalData } from '@/lib/localData';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { User } from '@/lib/types';
 import { getLinkedStudents } from '@/lib/schoolStore';
 import { useSchoolData } from '@/lib/useSchoolData';
@@ -10,15 +10,14 @@ import Swal from 'sweetalert2';
 
 type LeaveStatus = 'pending' | 'approved' | 'rejected';
 type LeaveRequest = { id: string; requesterId: string; requesterName: string; requesterRole: string; studentId?: string; studentName?: string; leaveType: string; startDate: string; endDate: string; reason: string; status: LeaveStatus; reviewerNote: string; createdAt: string };
-const STORAGE_KEY = 'sw-school:leave-requests';
 const roleName: Record<string, string> = { student: 'นักเรียน', teacher: 'ครู', parent: 'ผู้ปกครอง' };
 
 export function LeaveRequests({ user }: { user: User }) {
-  const { masterData } = useSchoolData();
+  const { users, masterData } = useSchoolData();
   const isAdmin = user.role === 'admin';
   const children = user.role === 'parent' ? getLinkedStudents(user.id) : [];
   const leaveTypes = (user.role === 'student' || user.role === 'parent' ? masterData.studentLeaveTypes : masterData.staffLeaveTypes).filter(item => item.active).map(item => item.name);
-  const [requests, setRequests] = useState(() => readLocalData<LeaveRequest[]>(STORAGE_KEY, []));
+  const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [leaveType, setLeaveType] = useState('');
   const [studentId, setStudentId] = useState(children[0]?.id || '');
   const [startDate, setStartDate] = useState('');
@@ -30,10 +29,32 @@ export function LeaveRequests({ user }: { user: User }) {
   }, [leaveTypes, leaveType]);
 
   useEffect(() => {
-    if (!writeLocalData(STORAGE_KEY, requests)) Swal.fire('บันทึกไม่สำเร็จ', 'พื้นที่จัดเก็บในเบราว์เซอร์อาจเต็ม', 'error');
-  }, [requests]);
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('leave_requests').select('*').order('created_at', { ascending: false }).then(({ data, error }) => {
+      if (error) return;
+      setRequests((data || []).map(row => {
+        const requester = users.find(user => user.id === row.requester_id);
+        const student = users.find(user => user.id === row.student_id);
+        return {
+          id: row.id,
+          requesterId: row.requester_id,
+          requesterName: requester?.name || 'ไม่พบชื่อผู้ยื่น',
+          requesterRole: requester?.role || 'student',
+          studentId: row.student_id || undefined,
+          studentName: student?.name,
+          leaveType: row.leave_type,
+          startDate: row.start_date,
+          endDate: row.end_date,
+          reason: row.reason,
+          status: row.status,
+          reviewerNote: row.reviewer_note || '',
+          createdAt: row.created_at
+        };
+      }));
+    });
+  }, [users]);
 
-  const submitRequest = (event: FormEvent) => {
+  const submitRequest = async (event: FormEvent) => {
     event.preventDefault();
     if (endDate < startDate) {
       Swal.fire('ช่วงวันลาไม่ถูกต้อง', 'วันสิ้นสุดต้องไม่อยู่ก่อนวันเริ่มลา', 'warning');
@@ -53,7 +74,21 @@ export function LeaveRequests({ user }: { user: User }) {
       studentId: student?.id, studentName: student?.name, leaveType, startDate, endDate, reason: reason.trim(),
       status: 'pending', reviewerNote: '', createdAt: new Date().toISOString()
     };
-    setRequests(current => [record, ...current]);
+    if (!isSupabaseConfigured || !supabase) {
+      Swal.fire('ไม่สามารถส่งคำขอ', 'ยังไม่ได้เชื่อมต่อ Supabase', 'error');
+      return;
+    }
+    const { data, error } = await supabase.from('leave_requests').insert({
+      requester_id: user.id,
+      student_id: student?.id || null,
+      leave_type: leaveType,
+      start_date: startDate,
+      end_date: endDate,
+      reason: reason.trim(),
+      status: 'pending'
+    }).select('*').single();
+    if (error) { Swal.fire('ส่งคำขอไม่สำเร็จ', error.message, 'error'); return; }
+    setRequests(current => [{ ...record, id: data.id }, ...current]);
     setStartDate(''); setEndDate(''); setReason('');
     Swal.fire({ title: 'ส่งคำขอลาแล้ว', text: 'ตรวจสอบสถานะได้จากรายการด้านล่าง', icon: 'success', timer: 1400, showConfirmButton: false });
   };
@@ -64,12 +99,20 @@ export function LeaveRequests({ user }: { user: User }) {
       input: 'textarea', inputLabel: 'หมายเหตุผู้พิจารณา (ไม่บังคับ)', inputPlaceholder: 'บันทึกเหตุผลหรือหมายเหตุ',
       showCancelButton: true, confirmButtonText: status === 'approved' ? 'อนุมัติ' : 'ไม่อนุมัติ', cancelButtonText: 'กลับ'
     });
-    if (result.isConfirmed) setRequests(current => current.map(item => item.id === request.id ? { ...item, status, reviewerNote: String(result.value || '').trim() } : item));
+    if (result.isConfirmed && isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('leave_requests').update({ status, reviewer_note: String(result.value || '').trim(), reviewed_by: user.id }).eq('id', request.id);
+      if (error) { Swal.fire('บันทึกผลไม่สำเร็จ', error.message, 'error'); return; }
+      setRequests(current => current.map(item => item.id === request.id ? { ...item, status, reviewerNote: String(result.value || '').trim() } : item));
+    }
   };
 
   const cancelRequest = async (request: LeaveRequest) => {
     const result = await Swal.fire({ title: 'ยกเลิกคำขอ?', text: 'ยกเลิกได้เฉพาะคำขอที่ยังรอพิจารณา', icon: 'question', showCancelButton: true, confirmButtonText: 'ยกเลิกคำขอ', cancelButtonText: 'กลับ' });
-    if (result.isConfirmed) setRequests(current => current.filter(item => item.id !== request.id));
+    if (result.isConfirmed && isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('leave_requests').delete().eq('id', request.id);
+      if (error) { Swal.fire('ยกเลิกไม่สำเร็จ', error.message, 'error'); return; }
+      setRequests(current => current.filter(item => item.id !== request.id));
+    }
   };
 
   const visibleRequests = isAdmin ? requests : requests.filter(request => request.requesterId === user.id);

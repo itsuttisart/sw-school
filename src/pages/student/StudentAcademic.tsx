@@ -1,16 +1,18 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { User } from '@/lib/types';
 import { Calendar, BookOpen, Clock, FileEdit, CheckCircle, XCircle, AlertCircle, CalendarDays, Upload, FileText, CheckSquare } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import Swal from 'sweetalert2';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { useAttendanceSnapshot } from '@/lib/attendanceStore';
-import { readLocalData } from '@/lib/localData';
+import { loadSchedules } from '@/lib/schoolStore';
 
 // ---------------------------------------------------------
 // 1. ตารางเรียน (Student Schedule)
 // ---------------------------------------------------------
 export function StudentSchedule({ user }: { user: User }) {
-  const schedules = readLocalData<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>('sw-school:schedules', []);
+  const [schedules, setSchedules] = useState<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>([]);
+  useEffect(() => { loadSchedules().then(setSchedules).catch(() => undefined); }, []);
   const days = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'];
   const times = ['08:30-09:20', '09:20-10:10', '10:10-11:00', '11:00-11:50'];
   const studentSchedule = days.map(day => ({ day, slots: times.map((time, index) => {
@@ -70,14 +72,25 @@ export function StudentSchedule({ user }: { user: User }) {
 // ---------------------------------------------------------
 // 2. การบ้าน (Student Homework)
 // ---------------------------------------------------------
-const HOMEWORK_LIST = [
-  { id: 1, subject: 'ค21101 คณิตศาสตร์', title: 'แบบฝึกหัดเรื่องสมการเชิงเส้น', dueDate: '2026-09-12', status: 'pending', teacher: 'ครูจิตตรา รักเรียน' },
-  { id: 2, subject: 'ท21101 ภาษาไทย', title: 'แต่งกลอนสุภาพ 2 บท', dueDate: '2026-09-15', status: 'pending', teacher: 'ครูสมปอง ทองดี' },
-  { id: 3, subject: 'ว21101 วิทยาศาสตร์', title: 'สรุปการทดลองเรื่องเซลล์', dueDate: '2026-09-10', status: 'submitted', teacher: 'ครูวิชัย ใจเย็น' },
-];
-
 export function StudentHomework({ user }: { user: User }) {
-  const handleSubmit = (id: number) => {
+  const [homework, setHomework] = useState<Array<{ id: string; subject: string; title: string; dueDate: string; status: 'pending' | 'submitted'; teacher: string }>>([]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    Promise.all([
+      supabase.from('homework_assignments').select('*, profiles:teacher_id(name)').eq('class_name', user.class || ''),
+      supabase.from('homework_submissions').select('assignment_id').eq('student_id', user.id)
+    ]).then(([assignmentResult, submissionResult]) => {
+      if (assignmentResult.error) return;
+      const submittedIds = new Set((submissionResult.data || []).map(row => row.assignment_id));
+      setHomework((assignmentResult.data || []).map(row => {
+        const profile = row.profiles as unknown as { name?: string } | null;
+        return { id: row.id, subject: row.subject_name, title: row.title, dueDate: row.due_at ? String(row.due_at).slice(0, 10) : '-', status: submittedIds.has(row.id) ? 'submitted' : 'pending', teacher: profile?.name || '-' };
+      }));
+    });
+  }, [user.id, user.class]);
+
+  const handleSubmit = (id: string) => {
     Swal.fire({
       title: 'ส่งการบ้าน',
       text: 'คุณต้องการแนบไฟล์ส่งการบ้านใช่หรือไม่?',
@@ -86,8 +99,12 @@ export function StudentHomework({ user }: { user: User }) {
       confirmButtonText: 'เลือกไฟล์และส่ง',
       cancelButtonText: 'ยกเลิก'
     }).then((result) => {
-      if (result.isConfirmed) {
-        Swal.fire('สำเร็จ!', 'ส่งการบ้านเรียบร้อยแล้ว', 'success');
+      if (result.isConfirmed && isSupabaseConfigured && supabase) {
+        supabase.from('homework_submissions').upsert({ assignment_id: id, student_id: user.id, message: 'ส่งงานผ่านระบบ' }, { onConflict: 'assignment_id,student_id' }).then(({ error }) => {
+          if (error) { Swal.fire('ส่งงานไม่สำเร็จ', error.message, 'error'); return; }
+          setHomework(current => current.map(item => item.id === id ? { ...item, status: 'submitted' } : item));
+          Swal.fire('สำเร็จ!', 'ส่งการบ้านเรียบร้อยแล้ว', 'success');
+        });
       }
     });
   };
@@ -104,7 +121,7 @@ export function StudentHomework({ user }: { user: User }) {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {HOMEWORK_LIST.map(hw => (
+        {homework.map(hw => (
           <div key={hw.id} className="border border-slate-200 rounded-2xl p-5 hover:shadow-md transition-shadow flex flex-col justify-between">
             <div>
               <div className="flex justify-between items-start mb-3">
@@ -133,6 +150,7 @@ export function StudentHomework({ user }: { user: User }) {
             </div>
           </div>
         ))}
+        {homework.length === 0 && <p className="col-span-full rounded-xl border border-dashed border-slate-200 p-10 text-center text-sm text-slate-500">ยังไม่มีรายการการบ้านสำหรับห้องนี้</p>}
       </div>
     </div>
   );

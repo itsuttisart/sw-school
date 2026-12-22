@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus, Edit, Trash2, Calendar, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import Swal from 'sweetalert2';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
 type AcademicYear = {
-  id: number;
+  id: string;
   year: string;
   semester: string;
   startDate: string;
@@ -12,14 +13,26 @@ type AcademicYear = {
   isActive: boolean;
 };
 
-const MOCK_YEARS: AcademicYear[] = [
-  { id: 1, year: '2569', semester: '1', startDate: '2569-05-16', endDate: '2569-10-10', isActive: true },
-  { id: 2, year: '2568', semester: '2', startDate: '2568-11-01', endDate: '2569-03-31', isActive: false },
-  { id: 3, year: '2568', semester: '1', startDate: '2568-05-16', endDate: '2568-10-10', isActive: false },
-];
-
 export function AdminManageAcademicYears() {
-  const [years, setYears] = useState<AcademicYear[]>(MOCK_YEARS);
+  const [years, setYears] = useState<AcademicYear[]>([]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('academic_years').select('*').order('starts_on', { ascending: false }).then(({ data, error }) => {
+      if (error) return;
+      setYears((data || []).map(row => {
+        const label = String(row.label || '').split('/');
+        return {
+          id: row.id,
+          year: label[1] || '',
+          semester: label[0] || '',
+          startDate: row.starts_on || '',
+          endDate: row.ends_on || '',
+          isActive: row.is_current
+        };
+      }));
+    });
+  }, []);
 
   const handleAdd = () => {
     Swal.fire({
@@ -69,7 +82,11 @@ export function AdminManageAcademicYears() {
       }
     }).then((result) => {
       if (result.isConfirmed && result.value) {
-        setYears([{ id: Date.now(), isActive: false, ...result.value }, ...years]);
+        const label = `${result.value.semester}/${result.value.year}`;
+        supabase?.from('academic_years').insert({ label, starts_on: result.value.startDate, ends_on: result.value.endDate, is_current: false }).select('*').single().then(({ data, error }) => {
+          if (error) { Swal.fire('บันทึกไม่สำเร็จ', error.message, 'error'); return; }
+          setYears(current => [{ id: data.id, isActive: false, ...result.value }, ...current]);
+        });
         Swal.fire('สำเร็จ', 'เพิ่มข้อมูลปีการศึกษาแล้ว', 'success');
       }
     });
@@ -123,13 +140,16 @@ export function AdminManageAcademicYears() {
       }
     }).then((result) => {
       if (result.isConfirmed && result.value) {
-        setYears(years.map(y => y.id === item.id ? { ...y, ...result.value } : y));
+        supabase?.from('academic_years').update({ label: `${result.value.semester}/${result.value.year}`, starts_on: result.value.startDate, ends_on: result.value.endDate }).eq('id', item.id).then(({ error }) => {
+          if (error) { Swal.fire('แก้ไขไม่สำเร็จ', error.message, 'error'); return; }
+          setYears(current => current.map(y => y.id === item.id ? { ...y, ...result.value } : y));
+        });
         Swal.fire('สำเร็จ', 'แก้ไขข้อมูลปีการศึกษาแล้ว', 'success');
       }
     });
   };
 
-  const handleSetActive = (id: number) => {
+  const handleSetActive = (id: string) => {
     Swal.fire({
       title: 'ตั้งเป็นปีการศึกษาปัจจุบัน?',
       text: "ระบบจะปรับให้ปีการศึกษานี้เป็นค่าเริ่มต้นสำหรับการกรอกคะแนนและข้อมูลอื่นๆ",
@@ -140,13 +160,18 @@ export function AdminManageAcademicYears() {
       cancelButtonText: 'ยกเลิก',
     }).then((result) => {
       if (result.isConfirmed) {
-        setYears(years.map(y => ({ ...y, isActive: y.id === id })));
+        if (!supabase) return;
+        supabase.from('academic_years').update({ is_current: false }).neq('id', '00000000-0000-0000-0000-000000000000').then(async () => {
+          const { error } = await supabase.from('academic_years').update({ is_current: true }).eq('id', id);
+          if (error) { Swal.fire('ตั้งค่าปัจจุบันไม่สำเร็จ', error.message, 'error'); return; }
+          setYears(current => current.map(y => ({ ...y, isActive: y.id === id })));
+        });
         Swal.fire('สำเร็จ!', 'อัปเดตปีการศึกษาปัจจุบันแล้ว', 'success');
       }
     });
   };
 
-  const handleDelete = (id: number, isActive: boolean) => {
+  const handleDelete = (id: string, isActive: boolean) => {
     if (isActive) {
       Swal.fire('ไม่สามารถลบได้', 'ไม่สามารถลบปีการศึกษาที่กำลังใช้งานอยู่ได้', 'error');
       return;
@@ -161,7 +186,10 @@ export function AdminManageAcademicYears() {
       cancelButtonText: 'ยกเลิก'
     }).then((result) => {
       if (result.isConfirmed) {
-        setYears(years.filter(y => y.id !== id));
+        supabase?.from('academic_years').delete().eq('id', id).then(({ error }) => {
+          if (error) { Swal.fire('ลบไม่สำเร็จ', error.message, 'error'); return; }
+          setYears(current => current.filter(y => y.id !== id));
+        });
         Swal.fire('ลบสำเร็จ!', '', 'success');
       }
     });

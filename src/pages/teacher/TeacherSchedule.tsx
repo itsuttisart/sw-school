@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User } from '@/lib/types';
 import { CalendarDays, BookOpen, Clock, Users, ArrowLeft, CheckCircle, XCircle, AlertCircle, Save } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { recordAttendance, useAttendanceSnapshot } from '@/lib/attendanceStore';
-import { readLocalData } from '@/lib/localData';
+import { loadSchedules } from '@/lib/schoolStore';
 
 const DAYS = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'];
 const PERIOD_TIMES = ['08:30-09:20', '09:20-10:10', '10:10-11:00', '11:00-11:50', '13:00-13:50', '13:50-14:40'];
@@ -15,7 +15,8 @@ export function TeacherSchedule({ user }: { user: User }) {
   const attendance = useAttendanceSnapshot();
   const [activeView, setActiveView] = useState<'schedule' | 'attendance'>('schedule');
   const [selectedClass, setSelectedClass] = useState<{ day: string; period: number; className: string; subject: string } | null>(null);
-  const schedules = readLocalData<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>('sw-school:schedules', []);
+  const [schedules, setSchedules] = useState<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>([]);
+  useEffect(() => { loadSchedules().then(setSchedules).catch(() => undefined); }, []);
   const today = new Date().toISOString().slice(0, 10);
   const subjectId = selectedClass ? `${selectedClass.subject}:${selectedClass.className}` : '';
   const roster = users.filter(student => student.role === 'student' && student.studentId && student.class === selectedClass?.className);

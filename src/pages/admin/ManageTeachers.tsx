@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateManagedProfile } from '@/lib/schoolStore';
+import { csvRowsToObjects } from '@/lib/csv';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.2/3', 'ม.3/1', 'ม.3/2', 'ม.4/1', 'ม.5/1', 'ม.6/1'];
 
@@ -88,7 +89,7 @@ export function AdminManageTeachers() {
 
   const handleImportExcel = () => {
     Swal.fire({
-      title: 'นำเข้าข้อมูลจาก Excel',
+      title: 'นำเข้าข้อมูลครูจาก CSV',
       html: `
         <div class="text-sm text-slate-500 mb-2">กรุณาเลือกไฟล์ .xlsx หรือ .csv</div>
        <div class="mb-4">
@@ -110,19 +111,24 @@ export function AdminManageTeachers() {
         }
         return fileInput.files?.[0];
       }
-    }).then((result) => {
-      if (result.isConfirmed) {
-        Swal.fire({
-          title: 'กำลังนำเข้าข้อมูล...',
-          allowOutsideClick: false,
-          didOpen: () => {
-            Swal.showLoading();
-          }
-        });
-        setTimeout(() => {
-          Swal.fire('สำเร็จ', 'นำเข้าข้อมูลครู 12 รายการ เรียบร้อยแล้ว', 'success');
-        }, 1500);
+    }).then(async (result) => {
+      if (!result.isConfirmed) return;
+      const file = result.value as File;
+      const text = await file.text();
+      const rows = csvRowsToObjects(text);
+      let success = 0;
+      let failed = 0;
+      for (const row of rows) {
+        const phone = row.phone || '';
+        const name = row.name || '';
+        const teacherId = row.teacher_id || row.teacherid || '';
+        if (!phone || !name) { failed += 1; continue; }
+        try {
+          const id = await createManagedProfile({ role: 'teacher', name, phone, teacherId, email: row.email || undefined, department: row.department || row.position || undefined, position: row.position || row.department || undefined, advisoryClass: row.advisory_class || 'ไม่มี', status: row.status || 'ปฏิบัติงานปกติ' }, phone, row.password || 'Password123!');
+          if (id) { saveSchoolUser({ id, role: 'teacher', name, phone, teacherId, email: row.email || undefined, department: row.department || row.position || undefined, position: row.position || row.department || undefined, advisoryClass: row.advisory_class || 'ไม่มี', status: row.status || 'ปฏิบัติงานปกติ' }); success += 1; }
+        } catch { failed += 1; }
       }
+      Swal.fire('นำเข้าข้อมูลครู', `สำเร็จ ${success} รายการ · ไม่สำเร็จ ${failed} รายการ`, failed ? 'warning' : 'success');
     });
   };
 

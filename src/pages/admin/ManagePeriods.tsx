@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Clock, Plus, Minus, ArrowUp, ArrowDown, Check, Edit, Trash2 } from 'lucide-react';
 import Swal from 'sweetalert2';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
 type Period = {
   id: number;
@@ -32,7 +33,24 @@ const MOCK_PERIODS: Period[] = [
 ];
 
 export function AdminManagePeriods() {
-  const [periods, setPeriods] = useState<Period[]>(MOCK_PERIODS);
+  const [periods, setPeriods] = useState<Period[]>([]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('school_periods').select('*').order('period_number').then(({ data, error }) => {
+      if (error) return;
+      setPeriods((data || []).map(row => ({
+        id: row.period_number,
+        name: row.period_number === 1 ? 'คาบเรียนที่ 1' : `คาบเรียนที่ ${row.period_number}`,
+        nameEn: `Class ${row.period_number}`,
+        start: row.starts_at?.slice(0, 5) || '',
+        late: '-',
+        end: row.ends_at?.slice(0, 5) || '',
+        check: row.active,
+        status: row.active
+      })));
+    });
+  }, []);
   const [selectAll, setSelectAll] = useState(false);
 
   const toggleSelectAll = () => {
@@ -45,8 +63,13 @@ export function AdminManagePeriods() {
     setPeriods(periods.map(p => p.id === id ? { ...p, selected: !p.selected } : p));
   };
 
-  const toggleStatus = (id: number, field: 'check' | 'status') => {
-    setPeriods(periods.map(p => p.id === id ? { ...p, [field]: !p[field] } : p));
+  const toggleStatus = async (id: number, field: 'check' | 'status') => {
+    const period = periods.find(item => item.id === id);
+    if (!period || !supabase) return;
+    const nextActive = field === 'status' ? !period.status : !period.check;
+    const { error } = await supabase.from('school_periods').update({ active: nextActive }).eq('period_number', id);
+    if (error) { Swal.fire('อัปเดตไม่สำเร็จ', error.message, 'error'); return; }
+    setPeriods(current => current.map(p => p.id === id ? { ...p, [field]: !p[field] } : p));
   };
 
   const movePeriod = (index: number, direction: 'up' | 'down') => {
@@ -112,13 +135,16 @@ export function AdminManagePeriods() {
     }).then((result) => {
       if (result.isConfirmed && result.value) {
         const newId = Math.max(...periods.map(p => p.id), 0) + 1;
-        setPeriods([...periods, { 
-          id: newId, 
-          ...result.value, 
+        supabase?.from('school_periods').insert({ period_number: newId, starts_at: result.value.start, ends_at: result.value.end, active: true }).then(({ error }) => {
+          if (error) { Swal.fire('บันทึกไม่สำเร็จ', error.message, 'error'); return; }
+          setPeriods(current => [...current, {
+          id: newId,
+          ...result.value,
           check: true, 
           status: true,
           selected: false
         }]);
+        });
         Swal.fire('สำเร็จ', 'เพิ่มคาบเรียนเรียบร้อยแล้ว', 'success');
       }
     });
@@ -173,7 +199,10 @@ export function AdminManagePeriods() {
       }
     }).then((result) => {
       if (result.isConfirmed && result.value) {
-        setPeriods(periods.map(p => p.id === period.id ? { ...p, ...result.value } : p));
+        supabase?.from('school_periods').update({ starts_at: result.value.start, ends_at: result.value.end, active: period.status }).eq('period_number', period.id).then(({ error }) => {
+          if (error) { Swal.fire('แก้ไขไม่สำเร็จ', error.message, 'error'); return; }
+          setPeriods(current => current.map(p => p.id === period.id ? { ...p, ...result.value } : p));
+        });
         Swal.fire('สำเร็จ', 'แก้ไขข้อมูลเรียบร้อยแล้ว', 'success');
       }
     });
@@ -195,7 +224,9 @@ export function AdminManagePeriods() {
       confirmButtonText: 'ลบข้อมูล'
     }).then((result) => {
       if (result.isConfirmed) {
-        setPeriods(periods.filter(p => !p.selected));
+        Promise.all(periods.filter(p => p.selected).map(p => supabase?.from('school_periods').delete().eq('period_number', p.id))).then(() => {
+          setPeriods(current => current.filter(p => !p.selected));
+        });
         setSelectAll(false);
         Swal.fire('ลบสำเร็จ!', '', 'success');
       }
@@ -212,7 +243,10 @@ export function AdminManagePeriods() {
       confirmButtonText: 'ลบข้อมูล'
     }).then((result) => {
       if (result.isConfirmed) {
-        setPeriods(periods.filter(p => p.id !== id));
+        supabase?.from('school_periods').delete().eq('period_number', id).then(({ error }) => {
+          if (error) { Swal.fire('ลบไม่สำเร็จ', error.message, 'error'); return; }
+          setPeriods(current => current.filter(p => p.id !== id));
+        });
         Swal.fire('ลบสำเร็จ!', '', 'success');
       }
     });

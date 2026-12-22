@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { ArrowDown, ArrowUp, Check, X, Layers, Plus, Edit, Trash2 } from 'lucide-react';
 import Swal from 'sweetalert2';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
 const MOCK_LEVELS = [
   { id: 1, name: 'เตรียมอนุบาล', abbr: 'เตรียมอนุบาล', status: false },
@@ -23,10 +24,22 @@ const MOCK_LEVELS = [
 ];
 
 export function AdminManageEducationLevels() {
-  const [levels, setLevels] = useState(MOCK_LEVELS);
+  const [levels, setLevels] = useState<Array<{ id: string; name: string; abbr: string; status: boolean }>>([]);
 
-  const toggleStatus = (id: number) => {
-    setLevels(levels.map(lvl => lvl.id === id ? { ...lvl, status: !lvl.status } : lvl));
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('master_data').select('*').eq('category', 'education_level').order('sort_order').then(({ data, error }) => {
+      if (error) return;
+      setLevels((data || []).map(row => ({ id: row.id, name: row.name, abbr: row.name, status: row.active })));
+    });
+  }, []);
+
+  const toggleStatus = async (id: string) => {
+    const level = levels.find(item => item.id === id);
+    if (!level || !supabase) return;
+    const { error } = await supabase.from('master_data').update({ active: !level.status }).eq('id', id);
+    if (error) { Swal.fire('อัปเดตไม่สำเร็จ', error.message, 'error'); return; }
+    setLevels(current => current.map(lvl => lvl.id === id ? { ...lvl, status: !lvl.status } : lvl));
   };
 
   const handleAdd = () => {
@@ -54,8 +67,10 @@ export function AdminManageEducationLevels() {
       }
     }).then((result) => {
       if (result.isConfirmed && result.value) {
-        const newId = Math.max(...levels.map(l => l.id), 0) + 1;
-        setLevels([...levels, { id: newId, name: result.value.name, abbr: result.value.abbr, status: true }]);
+        supabase?.from('master_data').insert({ category: 'education_level', name: result.value.name, active: true, sort_order: levels.length }).select('*').single().then(({ data, error }) => {
+          if (error) { Swal.fire('บันทึกไม่สำเร็จ', error.message, 'error'); return; }
+          setLevels(current => [...current, { id: data.id, name: result.value.name, abbr: result.value.abbr, status: true }]);
+        });
         Swal.fire('สำเร็จ', 'เพิ่มระดับการศึกษาเรียบร้อยแล้ว', 'success');
       }
     });
@@ -86,13 +101,16 @@ export function AdminManageEducationLevels() {
       }
     }).then((result) => {
       if (result.isConfirmed && result.value) {
-        setLevels(levels.map(l => l.id === level.id ? { ...l, name: result.value.name, abbr: result.value.abbr } : l));
+        supabase?.from('master_data').update({ name: result.value.name }).eq('id', level.id).then(({ error }) => {
+          if (error) { Swal.fire('แก้ไขไม่สำเร็จ', error.message, 'error'); return; }
+          setLevels(current => current.map(l => l.id === level.id ? { ...l, name: result.value.name, abbr: result.value.abbr } : l));
+        });
         Swal.fire('สำเร็จ', 'แก้ไขข้อมูลเรียบร้อยแล้ว', 'success');
       }
     });
   };
 
-  const handleDelete = (id: number) => {
+  const handleDelete = (id: string) => {
     Swal.fire({
       title: 'ลบข้อมูล?',
       text: "คุณต้องการลบข้อมูลระดับการศึกษานี้ใช่หรือไม่",
@@ -102,7 +120,10 @@ export function AdminManageEducationLevels() {
       confirmButtonText: 'ลบข้อมูล'
     }).then((result) => {
       if (result.isConfirmed) {
-        setLevels(levels.filter(l => l.id !== id));
+        supabase?.from('master_data').delete().eq('id', id).then(({ error }) => {
+          if (error) { Swal.fire('ลบไม่สำเร็จ', error.message, 'error'); return; }
+          setLevels(current => current.filter(l => l.id !== id));
+        });
         Swal.fire('ลบสำเร็จ!', '', 'success');
       }
     });

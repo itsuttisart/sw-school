@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Users, GraduationCap, School, BookOpen, Settings, Briefcase, Bell, UserCheck, QrCode, CheckCircle2, AlertCircle, CalendarDays, XCircle, Clock, LayoutDashboard } from 'lucide-react';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { useAttendanceSnapshot } from '@/lib/attendanceStore';
-import { readLocalData } from '@/lib/localData';
+import { loadSchedules } from '@/lib/schoolStore';
 
 export function AdminDashboard() {
   const { users } = useSchoolData();
@@ -12,7 +12,8 @@ export function AdminDashboard() {
   const parents = users.filter(user => user.role === 'parent');
   const teachers = users.filter(user => user.role === 'teacher');
   const classes = new Set(students.map(student => student.class).filter(Boolean));
-  const schedules = readLocalData<Array<{ subject?: string }>>('sw-school:schedules', []);
+  const [schedules, setSchedules] = useState<Array<{ subject?: string }>>([]);
+  useEffect(() => { loadSchedules().then(setSchedules).catch(() => undefined); }, []);
   const subjects = new Set(schedules.map(entry => entry.subject).filter(Boolean));
   const today = new Date().toISOString().slice(0, 10);
   const todayRecords = attendance.filter(record => record.date === today && record.source === 'daily');

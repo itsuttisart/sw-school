@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { User } from '@/lib/types';
 import { BookOpen, Calendar, Users, FileSignature, ClipboardCheck, MessageSquare } from 'lucide-react';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { useAttendanceSnapshot } from '@/lib/attendanceStore';
-import { readLocalData } from '@/lib/localData';
+import { loadSchedules } from '@/lib/schoolStore';
 
 export function TeacherDashboard({ user }: { user: User }) {
   const { users } = useSchoolData();
@@ -12,7 +12,8 @@ export function TeacherDashboard({ user }: { user: User }) {
   const today = new Date().toISOString().slice(0, 10);
   const records = attendance.filter(record => record.date === today && record.source === 'daily' && students.some(student => student.id === record.studentId));
   const completed = students.length ? Math.round(records.length / students.length * 100) : 0;
-  const schedules = readLocalData<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>('sw-school:schedules', []);
+  const [schedules, setSchedules] = useState<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>([]);
+  useEffect(() => { loadSchedules().then(setSchedules).catch(() => undefined); }, []);
   const todayName = new Intl.DateTimeFormat('th-TH', { weekday: 'long' }).format(new Date());
   const dayMap: Record<string, string> = { 'วันจันทร์': 'จันทร์', 'วันอังคาร': 'อังคาร', 'วันพุธ': 'พุธ', 'วันพฤหัสบดี': 'พฤหัสบดี', 'วันศุกร์': 'ศุกร์' };
   const todaysSchedule = schedules.filter(item => item.day === dayMap[todayName] && (item.teacher.includes(user.name) || item.className === user.advisoryClass));

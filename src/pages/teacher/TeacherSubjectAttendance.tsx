@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User } from '@/lib/types';
 import { BookOpen, Search, CheckCircle, XCircle, AlertCircle, Clock, Save, Filter, BarChart2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { recordAttendance, useAttendanceSnapshot } from '@/lib/attendanceStore';
-import { readLocalData } from '@/lib/localData';
+import { loadSchedules } from '@/lib/schoolStore';
 
 export function TeacherSubjectAttendance({ user }: { user: User }) {
   const { users } = useSchoolData();
@@ -14,10 +14,11 @@ export function TeacherSubjectAttendance({ user }: { user: User }) {
   const [activeTab, setActiveTab] = useState<'record' | 'summary'>('record');
   const [selectedSubject, setSelectedSubject] = useState<string>('');
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const schedules = readLocalData<Array<{ subject: string; className: string; teacher: string }>>('sw-school:schedules', []);
-  const subjects = Array.from(new Map(schedules.filter(item => !user.advisoryClass || item.className === user.advisoryClass).map(item => {
+  const [schedules, setSchedules] = useState<Array<{ subject: string; className: string; teacher: string }>>([]);
+  useEffect(() => { loadSchedules().then(setSchedules).catch(() => undefined); }, []);
+  const subjects: Array<{ id: string; name: string; class: string }> = Array.from(new Map<string, { id: string; name: string; class: string }>(schedules.filter(item => !user.advisoryClass || item.className === user.advisoryClass).map(item => {
     const id = `${item.subject}:${item.className}`;
-    return [id, { id, name: item.subject, class: item.className }];
+    return [id, { id, name: item.subject, class: item.className }] as [string, { id: string; name: string; class: string }];
   })).values());
   const selectedSubjectData = subjects.find(subject => subject.id === selectedSubject);
   const roster = users.filter(student => student.role === 'student' && student.studentId && selectedSubjectData?.class === student.class);

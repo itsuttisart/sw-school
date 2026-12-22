@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User } from '@/lib/types';
 import { GraduationCap, AlertCircle, FileText, Lock, ChevronDown, ChevronUp } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
 const MOCK_GRADES = [
   {
@@ -71,6 +72,30 @@ const MOCK_GRADES = [
 
 export function StudentGrades({ user }: { user: User }) {
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
+  const [realGrades, setRealGrades] = useState<Array<{ id: string; code: string; name: string; credit: number; grade: string; gradeColor: string; totalScore: number; details: Array<{ topic: string; max: number; get: number | null }> }>>([]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('student_scores').select('score, grade_components(id,name,max_score,subject_id, subjects(id,subject_code,name,credits))').eq('student_id', user.id).then(({ data, error }) => {
+      if (error) return;
+      const grouped = new Map<string, { id: string; code: string; name: string; credit: number; details: Array<{ topic: string; max: number; get: number | null }> }>();
+      (data || []).forEach(row => {
+        const component = row.grade_components as unknown as { id: string; name: string; max_score: number; subjects?: { id: string; subject_code?: string; name?: string; credits?: number } } | null;
+        if (!component?.subjects) return;
+        const subject = component.subjects;
+        const current = grouped.get(subject.id) || { id: subject.id, code: subject.subject_code || '', name: subject.name || '', credit: Number(subject.credits || 0), details: [] };
+        current.details.push({ topic: component.name, max: Number(component.max_score), get: row.score === null ? null : Number(row.score) });
+        grouped.set(subject.id, current);
+      });
+      setRealGrades([...grouped.values()].map(subject => {
+        const totalScore = subject.details.reduce((sum, detail) => sum + (detail.get || 0), 0);
+        const maxScore = subject.details.reduce((sum, detail) => sum + detail.max, 0);
+        const percent = maxScore ? totalScore / maxScore * 100 : 0;
+        const grade = percent >= 80 ? '4.0' : percent >= 75 ? '3.5' : percent >= 70 ? '3.0' : percent >= 65 ? '2.5' : percent >= 60 ? '2.0' : percent >= 55 ? '1.5' : percent >= 50 ? '1.0' : '-';
+        return { ...subject, grade, gradeColor: grade === '-' ? 'text-slate-400' : 'text-emerald-600', totalScore: Math.round(percent) };
+      }));
+    });
+  }, [user.id]);
   
   // Set to true to allow viewing grades
   const hasPaidTuition = true;
@@ -126,7 +151,7 @@ export function StudentGrades({ user }: { user: User }) {
         </div>
 
         <div className="divide-y divide-slate-100">
-          {MOCK_GRADES.map(subject => (
+          {realGrades.map(subject => (
             <div key={subject.id} className="bg-white">
               <div 
                 className="grid grid-cols-1 md:grid-cols-12 gap-4 p-4 items-center cursor-pointer hover:bg-slate-50 transition-colors"
@@ -198,12 +223,12 @@ export function StudentGrades({ user }: { user: User }) {
       <div className="flex flex-col md:flex-row justify-end items-end gap-6 text-sm bg-slate-50 p-6 rounded-2xl border border-slate-200">
         <div className="text-right w-full md:w-auto flex justify-between md:block">
           <p className="text-slate-500 mb-1 font-medium">หน่วยกิตรวม</p>
-          <p className="font-bold text-2xl text-slate-800">4.5</p>
+          <p className="font-bold text-2xl text-slate-800">{realGrades.reduce((sum, subject) => sum + subject.credit, 0).toLocaleString()}</p>
         </div>
         <div className="hidden md:block w-px h-12 bg-slate-300"></div>
         <div className="text-right w-full md:w-auto flex justify-between md:block">
           <p className="text-slate-500 mb-1 font-medium">เกรดเฉลี่ยประจำภาค (GPA)</p>
-          <p className="font-bold text-2xl text-emerald-600">3.50</p>
+          <p className="font-bold text-2xl text-emerald-600">{realGrades.length ? (realGrades.filter(subject => subject.grade !== '-').reduce((sum, subject) => sum + Number(subject.grade), 0) / Math.max(1, realGrades.filter(subject => subject.grade !== '-').length)).toFixed(2) : '-'}</p>
         </div>
       </div>
     </div>

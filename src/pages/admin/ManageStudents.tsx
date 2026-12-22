@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateManagedProfile, updateSchoolData } from '@/lib/schoolStore';
+import { csvRowsToObjects } from '@/lib/csv';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.3/1', 'ม.4/1', 'ม.4/2', 'ม.5/1', 'ม.6/1'];
 
@@ -123,7 +124,7 @@ export function AdminManageStudents() {
 
   const handleImportExcel = () => {
     Swal.fire({
-      title: 'นำเข้าข้อมูลจาก Excel',
+      title: 'นำเข้าข้อมูลนักเรียนจาก CSV',
       html: `
         <div class="text-sm text-slate-500 mb-2">กรุณาเลือกไฟล์ .xlsx หรือ .csv</div>
        <div class="mb-4">
@@ -145,19 +146,22 @@ export function AdminManageStudents() {
         }
         return fileInput.files?.[0];
       }
-    }).then((result) => {
-      if (result.isConfirmed) {
-        Swal.fire({
-          title: 'กำลังนำเข้าข้อมูล...',
-          allowOutsideClick: false,
-          didOpen: () => {
-            Swal.showLoading();
-          }
-        });
-        setTimeout(() => {
-          Swal.fire('สำเร็จ', 'นำเข้าข้อมูลนักเรียน 45 รายการ เรียบร้อยแล้ว', 'success');
-        }, 1500);
+    }).then(async (result) => {
+      if (!result.isConfirmed) return;
+      const file = result.value as File;
+      const rows = csvRowsToObjects(await file.text());
+      let success = 0;
+      let failed = 0;
+      for (const row of rows) {
+        const studentId = row.student_id || row.studentid || '';
+        const name = row.name || '';
+        if (!studentId || !name) { failed += 1; continue; }
+        try {
+          const id = await createManagedProfile({ role: 'student', name, studentId, class: row.class || row.class_name || undefined, phone: row.phone || undefined, status: row.status || 'กำลังศึกษา', studentType: row.student_type || undefined, parentIds: [] }, studentId, row.password || 'Password123!');
+          if (id) { saveSchoolUser({ id, role: 'student', name, studentId, class: row.class || row.class_name || undefined, phone: row.phone || undefined, status: row.status || 'กำลังศึกษา', studentType: row.student_type || undefined, parentIds: [] }); success += 1; }
+        } catch { failed += 1; }
       }
+      Swal.fire('นำเข้าข้อมูลนักเรียน', `สำเร็จ ${success} รายการ · ไม่สำเร็จ ${failed} รายการ`, failed ? 'warning' : 'success');
     });
   };
 

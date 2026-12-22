@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
-import { readLocalData, writeLocalData } from '@/lib/localData';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
 const MOCK_TUITION_FEES = [
   { id: 1, groupName: 'กลุ่มค่าเทอมปกติ (ม.1)', term: '1/2568', amount: 2500, deadline: '2025-06-30', studentsCount: 120 },
@@ -61,7 +61,11 @@ export function AdminFinanceSystem() {
 }
 
 function FinanceDashboard() {
-  const payments = readLocalData<typeof MOCK_STUDENT_PAYMENTS>('sw-school:finance-payments', MOCK_STUDENT_PAYMENTS);
+  const [payments, setPayments] = useState<Array<{ amount: number; status: string }>>([]);
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('student_payments').select('amount,status').then(({ data }) => setPayments(data || []));
+  }, []);
   const paidTotal = payments.filter(payment => payment.status === 'paid').reduce((sum, payment) => sum + payment.amount, 0);
   const unpaidTotal = payments.filter(payment => payment.status === 'unpaid').reduce((sum, payment) => sum + payment.amount, 0);
   const totalAmount = paidTotal + unpaidTotal;
@@ -100,6 +104,14 @@ function FinanceDashboard() {
 
 function ManageFees() {
   const { users } = useSchoolData();
+  const [fees, setFees] = useState<Array<{ id: string; groupName: string; term: string; amount: number; deadline: string; studentsCount: number }>>([]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('fee_groups').select('*').order('created_at', { ascending: false }).then(({ data }) => {
+      setFees((data || []).map(row => ({ id: row.id, groupName: row.group_name, term: row.term_label, amount: Number(row.amount), deadline: row.due_date || '', studentsCount: users.filter(user => user.role === 'student' && (!row.class_name || user.class === row.class_name)).length })));
+    });
+  }, [users]);
   const students = users.filter(user => user.role === 'student');
   const countStudents = (groupName: string) => {
     if (groupName.includes('ม.1')) return students.filter(student => student.class?.startsWith('ม.1/')).length;
@@ -134,9 +146,17 @@ function ManageFees() {
       confirmButtonText: 'บันทึกและแจ้งเตือน',
       cancelButtonText: 'ยกเลิก',
       confirmButtonColor: '#10b981',
-    }).then((result) => {
-      if (result.isConfirmed) {
-        Swal.fire('สำเร็จ', 'กำหนดค่าธรรมเนียมและส่งแจ้งเตือนให้นักเรียนเรียบร้อยแล้ว', 'success');
+    }).then(async (result) => {
+      if (result.isConfirmed && isSupabaseConfigured && supabase) {
+        const term = (document.querySelectorAll('.swal2-input')[0] as HTMLInputElement)?.value.trim();
+        const groupName = (document.querySelectorAll('.swal2-input')[1] as HTMLInputElement)?.value.trim();
+        const amount = Number((document.querySelectorAll('.swal2-input')[2] as HTMLInputElement)?.value || 0);
+        const deadline = (document.querySelectorAll('.swal2-input')[3] as HTMLInputElement)?.value;
+        if (!term || !groupName) { Swal.fire('ข้อมูลไม่ครบ', 'กรุณากรอกภาคเรียนและชื่อกลุ่ม', 'warning'); return; }
+        const { data, error } = await supabase.from('fee_groups').insert({ group_name: groupName, term_label: term, amount, due_date: deadline || null }).select('*').single();
+        if (error) { Swal.fire('บันทึกไม่สำเร็จ', error.message, 'error'); return; }
+        setFees(current => [{ id: data.id, groupName, term, amount, deadline: deadline || '', studentsCount: users.filter(user => user.role === 'student').length }, ...current]);
+        Swal.fire('สำเร็จ', 'กำหนดค่าธรรมเนียมเรียบร้อยแล้ว', 'success');
       }
     });
   };
@@ -162,7 +182,7 @@ function ManageFees() {
             </tr>
           </thead>
           <tbody>
-            {MOCK_TUITION_FEES.map((fee) => (
+            {fees.map((fee) => (
               <tr key={fee.id} className="bg-white border-b border-slate-100 hover:bg-slate-50">
                 <td className="px-6 py-4 font-medium text-slate-900">{fee.term}</td>
                 <td className="px-6 py-4 font-bold text-slate-700">{fee.groupName}</td><td className="px-6 py-4 text-center"><span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-md text-xs font-bold">{countStudents(fee.groupName)} คน</span></td>
@@ -187,18 +207,25 @@ function ManageFees() {
 function ManagePayments() {
   const { users } = useSchoolData();
   const [searchTerm, setSearchTerm] = useState('');
-  const [payments, setPayments] = useState(() => readLocalData('sw-school:finance-payments', MOCK_STUDENT_PAYMENTS));
+  const [payments, setPayments] = useState<Array<{ id: string; studentId: string; name: string; class: string; term: string; amount: number; status: string; paidDate: string | null }>>([]);
 
   useEffect(() => {
-    writeLocalData('sw-school:finance-payments', payments);
-  }, [payments]);
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('student_payments').select('*').order('paid_at', { ascending: false }).then(({ data, error }) => {
+      if (error) return;
+      setPayments((data || []).map(row => {
+        const student = users.find(user => user.id === row.student_id);
+        return { id: row.id, studentId: student?.studentId || '', name: student?.name || 'ไม่พบนักเรียนในทะเบียน', class: student?.class || 'ไม่ระบุห้อง', term: row.term_label, amount: Number(row.amount), status: row.status, paidDate: row.paid_at ? String(row.paid_at).slice(0, 10) : null };
+      }));
+    });
+  }, [users]);
 
   const currentPayments = payments.map(payment => {
     const student = users.find(user => user.role === 'student' && user.studentId === payment.studentId);
     return { ...payment, name: student?.name || 'ไม่พบนักเรียนในทะเบียน', class: student?.class || 'ไม่ระบุห้อง' };
   });
 
-  const togglePaymentStatus = (id: number, currentStatus: string) => {
+  const togglePaymentStatus = async (id: string, currentStatus: string) => {
     if (currentStatus === 'paid') {
       Swal.fire({
         title: 'ยกเลิกการชำระเงิน?',
@@ -207,8 +234,11 @@ function ManagePayments() {
         showCancelButton: true,
         confirmButtonColor: '#ef4444',
       }).then(res => {
-        if (res.isConfirmed) {
-          setPayments(payments.map(p => p.id === id ? { ...p, status: 'unpaid', paidDate: null } : p));
+        if (res.isConfirmed && supabase) {
+          supabase.from('student_payments').update({ status: 'unpaid', paid_at: null }).eq('id', id).then(({ error }) => {
+            if (error) { Swal.fire('อัปเดตไม่สำเร็จ', error.message, 'error'); return; }
+            setPayments(current => current.map(p => p.id === id ? { ...p, status: 'unpaid', paidDate: null } : p));
+          });
         }
       });
     } else {
@@ -219,8 +249,12 @@ function ManagePayments() {
         showCancelButton: true,
         confirmButtonColor: '#10b981',
       }).then(res => {
-        if (res.isConfirmed) {
-          setPayments(payments.map(p => p.id === id ? { ...p, status: 'paid', paidDate: new Date().toISOString().split('T')[0] } : p));
+        if (res.isConfirmed && supabase) {
+          const paidDate = new Date().toISOString().split('T')[0];
+          supabase.from('student_payments').update({ status: 'paid', paid_at: paidDate }).eq('id', id).then(({ error }) => {
+            if (error) { Swal.fire('อัปเดตไม่สำเร็จ', error.message, 'error'); return; }
+            setPayments(current => current.map(p => p.id === id ? { ...p, status: 'paid', paidDate } : p));
+          });
         }
       });
     }

@@ -310,6 +310,24 @@ export function getUsersByRole(role: User['role']) {
   return snapshot.users.filter(user => user.role === role);
 }
 
+export async function loadSchedules() {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase
+    .from('class_schedules')
+    .select('*')
+    .order('weekday')
+    .order('period_number');
+  if (error) throw error;
+  return (data || []).map(row => ({
+    id: row.id,
+    day: row.weekday,
+    period: row.period_number,
+    className: row.class_name,
+    subject: row.subject_name,
+    teacher: row.teacher_name
+  }));
+}
+
 export async function syncSchoolDataFromSupabase() {
   if (!isSupabaseConfigured || !supabase) return false;
 

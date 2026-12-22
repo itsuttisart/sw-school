@@ -1,14 +1,15 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { User } from '@/lib/types';
 import { BookOpen, Calendar, Clock, Trophy, GraduationCap } from 'lucide-react';
 import { useAttendanceSnapshot } from '@/lib/attendanceStore';
-import { readLocalData } from '@/lib/localData';
+import { loadSchedules } from '@/lib/schoolStore';
 
 export function StudentDashboard({ user }: { user: User }) {
   const attendance = useAttendanceSnapshot().filter(record => record.studentId === user.id && record.source === 'daily');
   const attended = attendance.filter(record => record.status === 'present' || record.status === 'late').length;
   const attendanceRate = attendance.length ? Math.round(attended / attendance.length * 100) : null;
-  const schedules = readLocalData<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>('sw-school:schedules', []);
+  const [schedules, setSchedules] = useState<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>([]);
+  useEffect(() => { loadSchedules().then(setSchedules).catch(() => undefined); }, []);
   const todayName = new Intl.DateTimeFormat('th-TH', { weekday: 'long' }).format(new Date());
   const dayMap: Record<string, string> = { 'วันจันทร์': 'จันทร์', 'วันอังคาร': 'อังคาร', 'วันพุธ': 'พุธ', 'วันพฤหัสบดี': 'พฤหัสบดี', 'วันศุกร์': 'ศุกร์' };
   const todaysSchedule = schedules.filter(item => item.day === dayMap[todayName] && item.className === user.class);

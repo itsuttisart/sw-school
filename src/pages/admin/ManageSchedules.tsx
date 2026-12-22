@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
 type ScheduleEntry = {
   id: string;
@@ -16,7 +17,6 @@ type ScheduleEntry = {
 
 type ScheduleDraft = Omit<ScheduleEntry, 'id'>;
 
-const STORAGE_KEY = 'sw-school:schedules';
 const DAYS = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'];
 const PERIODS = [
   { id: 1, time: '08:30-09:20' },
@@ -38,28 +38,6 @@ const DEFAULT_SCHEDULE: ScheduleEntry[] = [
   { id: 'default-5', day: 'พฤหัสบดี', period: 3, className: 'ม.2/1', subject: 'ภาษาอังกฤษ', teacher: TEACHERS[2] }
 ];
 
-const isScheduleEntry = (value: unknown): value is ScheduleEntry => {
-  if (typeof value !== 'object' || value === null) return false;
-  const entry = value as Partial<ScheduleEntry>;
-  return typeof entry.id === 'string'
-    && DAYS.includes(entry.day as string)
-    && PERIODS.some(period => period.id === entry.period)
-    && typeof entry.className === 'string'
-    && typeof entry.subject === 'string'
-    && typeof entry.teacher === 'string';
-};
-
-const readSchedule = (): ScheduleEntry[] => {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) return DEFAULT_SCHEDULE;
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) && parsed.every(isScheduleEntry) ? parsed : DEFAULT_SCHEDULE;
-  } catch {
-    return DEFAULT_SCHEDULE;
-  }
-};
-
 const emptyDraft = (className: string, teacher: string): ScheduleDraft => ({
   day: DAYS[0],
   period: 1,
@@ -73,7 +51,7 @@ export function AdminManageSchedules() {
   const classOptions = Array.from(new Set([...CLASSES, ...users.filter(user => user.role === 'student').map(user => user.class).filter((value): value is string => Boolean(value))]));
   const teacherOptions = Array.from(new Set([...TEACHERS, ...users.filter(user => user.role === 'teacher').map(user => user.name)]));
   const [viewMode, setViewMode] = useState<'class' | 'teacher' | 'setup'>('class');
-  const [entries, setEntries] = useState<ScheduleEntry[]>(readSchedule);
+  const [entries, setEntries] = useState<ScheduleEntry[]>([]);
   const [selectedClass, setSelectedClass] = useState(CLASSES[0]);
   const [selectedTeacher, setSelectedTeacher] = useState(TEACHERS[0]);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -81,12 +59,19 @@ export function AdminManageSchedules() {
   const [draft, setDraft] = useState<ScheduleDraft>(() => emptyDraft(CLASSES[0], TEACHERS[0]));
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-    } catch {
-      Swal.fire('บันทึกไม่สำเร็จ', 'พื้นที่จัดเก็บในเบราว์เซอร์อาจเต็ม', 'error');
-    }
-  }, [entries]);
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('class_schedules').select('*').then(({ data, error }) => {
+      if (error) return;
+      setEntries((data || []).map(row => ({
+        id: row.id,
+        day: row.weekday,
+        period: row.period_number,
+        className: row.class_name,
+        subject: row.subject_name,
+        teacher: row.teacher_name
+      })));
+    });
+  }, []);
 
   const visibleEntries = entries.filter(entry =>
     viewMode === 'class' ? entry.className === selectedClass : entry.teacher === selectedTeacher
@@ -100,7 +85,7 @@ export function AdminManageSchedules() {
     setIsEditorOpen(true);
   };
 
-  const saveEntry = (event: FormEvent) => {
+  const saveEntry = async (event: FormEvent) => {
     event.preventDefault();
     const conflict = entries.find(entry => entry.id !== editingId && entry.day === draft.day && entry.period === Number(draft.period) && (
       entry.className === draft.className || entry.teacher === draft.teacher
@@ -110,14 +95,26 @@ export function AdminManageSchedules() {
       return;
     }
 
-    const updated: ScheduleEntry = { ...draft, period: Number(draft.period), id: editingId || `${Date.now()}` };
-    setEntries(current => editingId ? current.map(entry => entry.id === editingId ? updated : entry) : [...current, updated]);
+    if (!isSupabaseConfigured || !supabase) { Swal.fire('บันทึกไม่สำเร็จ', 'ยังไม่ได้เชื่อมต่อ Supabase', 'error'); return; }
+    const teacher = users.find(user => user.role === 'teacher' && user.name === draft.teacher);
+    const payload = { weekday: draft.day, period_number: Number(draft.period), class_name: draft.className, subject_name: draft.subject, teacher_name: draft.teacher, teacher_id: teacher?.id && /^[0-9a-f-]{36}$/i.test(teacher.id) ? teacher.id : null };
+    if (editingId) {
+      const { error } = await supabase.from('class_schedules').update(payload).eq('id', editingId);
+      if (error) { Swal.fire('บันทึกไม่สำเร็จ', error.message, 'error'); return; }
+      setEntries(current => current.map(entry => entry.id === editingId ? { ...draft, period: Number(draft.period), id: editingId } : entry));
+    } else {
+      const { data, error } = await supabase.from('class_schedules').insert(payload).select('*').single();
+      if (error) { Swal.fire('บันทึกไม่สำเร็จ', error.message, 'error'); return; }
+      setEntries(current => [...current, { ...draft, period: Number(draft.period), id: data.id }]);
+    }
     setIsEditorOpen(false);
     Swal.fire({ icon: 'success', title: 'บันทึกตารางแล้ว', timer: 1200, showConfirmButton: false });
   };
 
-  const deleteEntry = () => {
-    if (!editingId) return;
+  const deleteEntry = async () => {
+    if (!editingId || !supabase) return;
+    const { error } = await supabase.from('class_schedules').delete().eq('id', editingId);
+    if (error) { Swal.fire('ลบไม่สำเร็จ', error.message, 'error'); return; }
     setEntries(current => current.filter(entry => entry.id !== editingId));
     setIsEditorOpen(false);
   };
@@ -141,7 +138,12 @@ export function AdminManageSchedules() {
       subject: SUBJECTS[index],
       teacher: teacherOptions[index % teacherOptions.length]
     }));
-    setEntries(current => [...current.filter(entry => entry.className !== selectedClass), ...generated]);
+    if (!supabase) return;
+    await supabase.from('class_schedules').delete().eq('class_name', selectedClass);
+    const rows = generated.map(entry => ({ weekday: entry.day, period_number: entry.period, class_name: entry.className, subject_name: entry.subject, teacher_name: entry.teacher }));
+    const { data, error } = await supabase.from('class_schedules').insert(rows).select('*');
+    if (error) { Swal.fire('จัดตารางไม่สำเร็จ', error.message, 'error'); return; }
+    setEntries(current => [...current.filter(entry => entry.className !== selectedClass), ...(data || []).map(row => ({ id: row.id, day: row.weekday, period: row.period_number, className: row.class_name, subject: row.subject_name, teacher: row.teacher_name }))]);
   };
 
   return (
