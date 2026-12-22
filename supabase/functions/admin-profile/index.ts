@@ -36,7 +36,50 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json();
-    const action = body.action as 'create' | 'delete';
+    const action = body.action as 'create' | 'update' | 'delete';
+
+    if (action === 'update') {
+      const userId = String(body.id || '');
+      const identifier = String(body.identifier || '').trim().toLowerCase();
+      if (!userId || !identifier) {
+        return new Response(JSON.stringify({ error: 'Missing id or identifier' }), { status: 400, headers: corsHeaders });
+      }
+      const aliasEmail = identifier.includes('@')
+        ? identifier
+        : `alias-${Array.from(new TextEncoder().encode(identifier)).map(byte => byte.toString(16).padStart(2, '0')).join('')}@login.sw-school.invalid`;
+      const authUpdate: Record<string, unknown> = { email: aliasEmail, email_confirm: true };
+      if (body.password) authUpdate.password = String(body.password);
+      if (body.name) authUpdate.user_metadata = { name: body.name, identifier };
+      const { error: authError } = await admin.auth.admin.updateUserById(userId, authUpdate);
+      if (authError) throw authError;
+
+      const profile = {
+        id: userId,
+        role: body.role,
+        name: String(body.name || ''),
+        username: body.role === 'admin' ? identifier : null,
+        phone: body.phone || null,
+        email: body.email || null,
+        student_id: body.role === 'student' ? identifier : null,
+        teacher_id: body.role === 'teacher' ? body.teacherId || null : null,
+        student_number: body.studentNumber || null,
+        student_type: body.studentType || null,
+        class_name: body.className || null,
+        advisory_class: body.advisoryClass || null,
+        department: body.department || null,
+        position: body.position || null,
+        relationship: body.relationship || null,
+        status: body.status || null,
+        address: body.address || null,
+        province: body.province || null,
+        district: body.district || null,
+        subdistrict: body.subdistrict || null,
+        address_details: body.addressDetails || null,
+      };
+      const { error: profileError } = await admin.from('profiles').upsert(profile);
+      if (profileError) throw profileError;
+      return new Response(JSON.stringify({ ok: true, id: userId }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
 
     if (action === 'delete') {
       const userId = String(body.id || '');

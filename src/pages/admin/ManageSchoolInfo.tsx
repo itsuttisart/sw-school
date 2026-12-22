@@ -1,8 +1,9 @@
-import { ChangeEvent, FormEvent, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { Building2, ImagePlus, MapPin, Save, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { readLocalData, writeLocalData } from '@/lib/localData';
+import { loadSchoolInformation, saveSchoolInformation } from '@/lib/schoolStore';
 import Swal from 'sweetalert2';
 
 type SchoolInfo = { code: string; name: string; shortName: string; nameEn: string; shortNameEn: string; phone: string; email: string; addressNo: string; moo: string; subdistrict: string; district: string; province: string; postalCode: string; location: string; logo: string; printLogo: string };
@@ -14,6 +15,13 @@ export function AdminManageSchoolInfo() {
   const [savedInfo, setSavedInfo] = useState(() => readLocalData(STORAGE_KEY, DEFAULT_INFO));
   const [form, setForm] = useState(savedInfo);
   const [isEditing, setIsEditing] = useState(false);
+
+  useEffect(() => {
+    loadSchoolInformation(savedInfo).then((remoteInfo) => {
+      setSavedInfo(remoteInfo);
+      setForm(remoteInfo);
+    }).catch(() => undefined);
+  }, []);
 
   const update = (field: keyof SchoolInfo, value: string) => setForm(current => ({ ...current, [field]: value }));
   const uploadLogo = (field: 'logo' | 'printLogo', event: ChangeEvent<HTMLInputElement>) => {
@@ -42,6 +50,11 @@ export function AdminManageSchoolInfo() {
     if (!writeLocalData(STORAGE_KEY, normalized)) {
       Swal.fire('บันทึกไม่สำเร็จ', 'ข้อมูลหรือรูปโลโก้ใช้พื้นที่จัดเก็บมากเกินไป กรุณาใช้ภาพขนาดเล็กลง', 'error');
       return;
+    }
+    try {
+      await saveSchoolInformation(normalized);
+    } catch (error) {
+      Swal.fire('บันทึก Supabase ไม่สำเร็จ', error instanceof Error ? error.message : 'ข้อมูล local ถูกบันทึกไว้ก่อนแล้ว', 'error');
     }
     setSavedInfo(normalized);
     setForm(normalized);

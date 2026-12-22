@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
-import { createManagedProfile, deleteManagedProfile, saveSchoolUser } from '@/lib/schoolStore';
+import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateManagedProfile } from '@/lib/schoolStore';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.2/3', 'ม.3/1', 'ม.3/2', 'ม.4/1', 'ม.5/1', 'ม.6/1'];
 
@@ -49,8 +49,14 @@ export function AdminManageTeachers() {
     const status = (form.elements.namedItem('t-status') as HTMLSelectElement).value;
 
     if (editingTeacher) {
-      saveSchoolUser({ ...editingTeacher, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position: newRole, status });
-      Swal.fire('สำเร็จ', 'แก้ไขข้อมูลครูเรียบร้อยแล้ว', 'success');
+      try {
+        await updateManagedProfile({ ...editingTeacher, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position: newRole, status }, newPhone);
+        saveSchoolUser({ ...editingTeacher, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position: newRole, status });
+        Swal.fire('สำเร็จ', 'แก้ไขข้อมูลครูเรียบร้อยแล้ว', 'success');
+      } catch (error) {
+        Swal.fire('แก้ไขข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+        return;
+      }
     } else {
       if (!newPhone) {
         Swal.fire('ข้อมูลไม่ครบ', 'กรุณากรอกเบอร์โทรสำหรับใช้เข้าสู่ระบบ', 'warning');
@@ -120,7 +126,7 @@ export function AdminManageTeachers() {
     });
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     Swal.fire({
       title: 'ลบข้อมูลครู?',
       text: "คุณต้องการลบข้อมูลบุคลากรท่านนี้ใช่หรือไม่",
@@ -128,12 +134,14 @@ export function AdminManageTeachers() {
       showCancelButton: true,
       confirmButtonColor: '#ef4444',
       confirmButtonText: 'ลบข้อมูล'
-    }).then((result) => {
+    }).then(async (result) => {
       if (result.isConfirmed) {
-        deleteManagedProfile(String(id)).catch((error) => {
+        try {
+          await deleteManagedProfile(String(id));
+          Swal.fire('ลบสำเร็จ!', '', 'success');
+        } catch (error) {
           Swal.fire('ลบข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
-        });
-        Swal.fire('ลบสำเร็จ!', '', 'success');
+        }
       }
     });
   };

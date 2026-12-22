@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
-import { createManagedProfile, deleteManagedProfile, saveSchoolUser } from '@/lib/schoolStore';
+import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateManagedProfile } from '@/lib/schoolStore';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.2/3', 'ม.3/1', 'ม.3/2', 'ม.4/1', 'ม.5/1', 'ม.6/1'];
 
@@ -49,11 +49,38 @@ export function AdminManageParents() {
     const newAddress = [(form.elements.namedItem('p-houseno') as HTMLInputElement).value, (form.elements.namedItem('p-province') as HTMLSelectElement).value].filter(Boolean).join(' ');
 
     if (editingParent) {
-      saveSchoolUser({ ...editingParent, name: newName, phone: newPhone, email, relationship, address: newAddress });
-      Swal.fire('สำเร็จ', 'แก้ไขข้อมูลผู้ปกครองเรียบร้อยแล้ว', 'success');
+      try {
+        await updateManagedProfile({ ...editingParent, name: newName, phone: newPhone, email, relationship, address: newAddress }, newPhone);
+        saveSchoolUser({ ...editingParent, name: newName, phone: newPhone, email, relationship, address: newAddress });
+        Swal.fire('สำเร็จ', 'แก้ไขข้อมูลผู้ปกครองเรียบร้อยแล้ว', 'success');
+      } catch (error) {
+        Swal.fire('แก้ไขข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+        return;
+      }
     } else {
-      saveSchoolUser({ id: `parent-${Date.now()}`, role: 'parent', name: newName, phone: newPhone, email, address: newAddress, childrenIds: [], relationship });
-      Swal.fire('สำเร็จ', 'เพิ่มข้อมูลผู้ปกครองเรียบร้อยแล้ว', 'success');
+      if (!newPhone) {
+        Swal.fire('ข้อมูลไม่ครบ', 'กรุณากรอกเบอร์โทรสำหรับใช้เข้าสู่ระบบ', 'warning');
+        return;
+      }
+      const passwordResult = await Swal.fire({
+        title: 'ตั้งรหัสผ่านเริ่มต้น',
+        input: 'password',
+        inputPlaceholder: 'อย่างน้อย 6 ตัวอักษร',
+        showCancelButton: true,
+        confirmButtonText: 'สร้างบัญชี',
+        cancelButtonText: 'ยกเลิก',
+        confirmButtonColor: '#10b981'
+      });
+      if (!passwordResult.isConfirmed || String(passwordResult.value || '').length < 6) return;
+      try {
+        const id = await createManagedProfile({ role: 'parent', name: newName, phone: newPhone, email, address: newAddress, childrenIds: [], relationship }, newPhone, String(passwordResult.value));
+        if (!id) throw new Error('ไม่สามารถรับ ID บัญชีใหม่ได้');
+        saveSchoolUser({ id, role: 'parent', name: newName, phone: newPhone, email, address: newAddress, childrenIds: [], relationship });
+        Swal.fire('สำเร็จ', 'เพิ่มผู้ปกครองและบัญชีเข้าสู่ระบบเรียบร้อยแล้ว', 'success');
+      } catch (error) {
+        Swal.fire('สร้างบัญชีไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+        return;
+      }
     }
     setIsModalOpen(false);
   };
@@ -98,7 +125,7 @@ export function AdminManageParents() {
     });
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     Swal.fire({
       title: 'ลบข้อมูลผู้ปกครอง?',
       text: "คุณต้องการลบข้อมูลผู้ปกครองท่านนี้ใช่หรือไม่",
@@ -106,12 +133,14 @@ export function AdminManageParents() {
       showCancelButton: true,
       confirmButtonColor: '#ef4444',
       confirmButtonText: 'ลบข้อมูล'
-    }).then((result) => {
+    }).then(async (result) => {
       if (result.isConfirmed) {
-        deleteManagedProfile(id).catch((error) => {
+        try {
+          await deleteManagedProfile(id);
+          Swal.fire('ลบสำเร็จ!', '', 'success');
+        } catch (error) {
           Swal.fire('ลบข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
-        });
-        Swal.fire('ลบสำเร็จ!', '', 'success');
+        }
       }
     });
   };

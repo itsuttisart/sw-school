@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Building, Map, Clock, Users, QrCode, Calendar, 
   Briefcase, BookOpen, Layers, Save, Plus, Edit2, Trash2 
@@ -6,6 +6,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
+import { loadAdminSettings, saveAdminSettings } from '@/lib/schoolStore';
 
 import { AdminManageSchoolInfo } from './admin/ManageSchoolInfo';
 import { AdminManageMasterData } from './admin/ManageMasterData';
@@ -27,7 +28,30 @@ export function AdminSettings() {
   const [positions, setPositions] = useState([{ id: 1, name: 'ครูสอนศาสนา' }, { id: 2, name: 'ครูสอนสามัญ' }]);
   const [classrooms, setClassrooms] = useState([{ id: 1, level: 'ม.1', room: '1/1' }, { id: 2, level: 'ม.1', room: '1/2' }]);
 
-  const saveSuccess = () => Swal.fire({ icon: "success", title: "บันทึกสำเร็จ", timer: 1500, showConfirmButton: false });
+  useEffect(() => {
+    loadAdminSettings<{ studentTimes: typeof studentTimes; staffGroups: typeof staffGroups; periods: typeof periods; positions: typeof positions; classrooms: typeof classrooms }>({
+      studentTimes,
+      staffGroups,
+      periods,
+      positions,
+      classrooms
+    }).then((saved) => {
+      setStudentTimes(saved.studentTimes);
+      setStaffGroups(saved.staffGroups);
+      setPeriods(saved.periods);
+      setPositions(saved.positions);
+      setClassrooms(saved.classrooms);
+    }).catch(() => undefined);
+  }, []);
+
+  const saveSuccess = async () => {
+    try {
+      await saveAdminSettings({ studentTimes, staffGroups, periods, positions, classrooms });
+      Swal.fire({ icon: 'success', title: 'บันทึกสำเร็จ', timer: 1500, showConfirmButton: false });
+    } catch (error) {
+      Swal.fire('บันทึกไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+    }
+  };
 
   const handleAddGroup = () => {
     Swal.fire({
@@ -57,8 +81,17 @@ export function AdminSettings() {
         if (!name) Swal.showValidationMessage('กรุณากรอกชื่อกลุ่ม');
         return true;
       }
-    }).then((result) => {
-      if (result.isConfirmed) saveSuccess();
+    }).then(async (result) => {
+      if (result.isConfirmed) {
+        const name = String((document.getElementById('group-name') as HTMLInputElement)?.value || '').trim();
+        const start = String((document.getElementById('group-in') as HTMLInputElement)?.value || '');
+        const end = String((document.getElementById('group-out') as HTMLInputElement)?.value || '');
+        if (!name) return;
+        const nextStaffGroups = [...staffGroups, { id: Date.now(), name, in: start, out: end }];
+        setStaffGroups(nextStaffGroups);
+        await saveAdminSettings({ studentTimes, staffGroups: nextStaffGroups, periods, positions, classrooms });
+        Swal.fire({ icon: 'success', title: 'เพิ่มกลุ่มสำเร็จ', timer: 1500, showConfirmButton: false });
+      }
     });
   };
 
@@ -85,8 +118,17 @@ export function AdminSettings() {
       confirmButtonText: 'บันทึก',
       cancelButtonText: 'ยกเลิก',
       confirmButtonColor: '#10b981',
-    }).then((result) => {
-      if (result.isConfirmed) saveSuccess();
+    }).then(async (result) => {
+      if (result.isConfirmed) {
+        const name = String((document.getElementById('period-name') as HTMLInputElement)?.value || '').trim();
+        const start = String((document.getElementById('period-start') as HTMLInputElement)?.value || '');
+        const end = String((document.getElementById('period-end') as HTMLInputElement)?.value || '');
+        if (!name) return;
+        const nextPeriods = [...periods, { id: Date.now(), name, start, end }];
+        setPeriods(nextPeriods);
+        await saveAdminSettings({ studentTimes, staffGroups, periods: nextPeriods, positions, classrooms });
+        Swal.fire({ icon: 'success', title: 'เพิ่มคาบเรียนสำเร็จ', timer: 1500, showConfirmButton: false });
+      }
     });
   };
 
@@ -103,8 +145,15 @@ export function AdminSettings() {
         if (!value) return 'กรุณากรอกชื่อตำแหน่ง';
         return null;
       }
-    }).then((result) => {
-      if (result.isConfirmed) saveSuccess();
+    }).then(async (result) => {
+      if (result.isConfirmed) {
+        const name = String(result.value || '').trim();
+        if (!name) return;
+        const nextPositions = [...positions, { id: Date.now(), name }];
+        setPositions(nextPositions);
+        await saveAdminSettings({ studentTimes, staffGroups, periods, positions: nextPositions, classrooms });
+        Swal.fire({ icon: 'success', title: 'เพิ่มตำแหน่งสำเร็จ', timer: 1500, showConfirmButton: false });
+      }
     });
   };
 
@@ -134,8 +183,16 @@ export function AdminSettings() {
       confirmButtonText: 'บันทึก',
       cancelButtonText: 'ยกเลิก',
       confirmButtonColor: '#10b981',
-    }).then((result) => {
-      if (result.isConfirmed) saveSuccess();
+    }).then(async (result) => {
+      if (result.isConfirmed) {
+        const level = String((document.getElementById('class-level') as HTMLSelectElement)?.value || '');
+        const room = String((document.getElementById('class-room') as HTMLInputElement)?.value || '').trim();
+        if (!level || !room) return;
+        const nextClassrooms = [...classrooms, { id: Date.now(), level, room }];
+        setClassrooms(nextClassrooms);
+        await saveAdminSettings({ studentTimes, staffGroups, periods, positions, classrooms: nextClassrooms });
+        Swal.fire({ icon: 'success', title: 'เพิ่มห้องเรียนสำเร็จ', timer: 1500, showConfirmButton: false });
+      }
     });
   };
 

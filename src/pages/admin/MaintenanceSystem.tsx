@@ -2,43 +2,74 @@ import { FormEvent, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle, Clock, Plus, Search, Trash2, Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { readLocalData, writeLocalData } from '@/lib/localData';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import Swal from 'sweetalert2';
 
 type RepairStatus = 'pending' | 'in_progress' | 'completed';
 type Repair = { id: string; title: string; location: string; date: string; status: RepairStatus; reporter: string; description: string };
-const STORAGE_KEY = 'sw-school:maintenance';
-const INITIAL_REPAIRS: Repair[] = [
-  { id: 'R001', title: 'หลอดไฟหน้าห้อง ม.1/1 ขาด', location: 'อาคาร 1 ชั้น 2', date: '2026-09-10', status: 'pending', reporter: 'นาย สมชาย (ครู)', description: 'หลอดไฟดับ ต้องเปลี่ยนใหม่' },
-  { id: 'R002', title: 'แอร์ห้องคอมพิวเตอร์ 3 ไม่เย็น', location: 'อาคาร 2 ชั้น 3', date: '2026-09-09', status: 'in_progress', reporter: 'นางสาว สมหญิง (ครู)', description: 'เครื่องปรับอากาศทำงานแต่ไม่เย็น' },
-  { id: 'R003', title: 'ก๊อกน้ำอ่างล้างมือหัก', location: 'โรงอาหาร', date: '2026-09-08', status: 'completed', reporter: 'ด.ช. เก่งกาจ (นักเรียน)', description: 'เปลี่ยนก๊อกน้ำเรียบร้อยแล้ว' }
-];
+const INITIAL_REPAIRS: Repair[] = [];
 
 export function AdminMaintenance() {
-  const [repairs, setRepairs] = useState(() => readLocalData(STORAGE_KEY, INITIAL_REPAIRS));
+  const [repairs, setRepairs] = useState<Repair[]>([]);
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [draft, setDraft] = useState({ title: '', location: '', reporter: '', description: '' });
 
   useEffect(() => {
-    if (!writeLocalData(STORAGE_KEY, repairs)) Swal.fire('บันทึกไม่สำเร็จ', 'พื้นที่จัดเก็บในเบราว์เซอร์อาจเต็ม', 'error');
-  }, [repairs]);
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase.from('maintenance_requests').select('*').order('reported_on', { ascending: false }).then(({ data, error }) => {
+      if (error) return;
+      setRepairs((data || []).map(row => ({
+        id: String(row.id),
+        title: row.title,
+        location: row.location,
+        date: row.reported_on,
+        status: row.status,
+        reporter: row.reporter_name,
+        description: row.description || ''
+      })));
+    });
+  }, []);
 
-  const createRepair = (event: FormEvent) => {
+  const createRepair = async (event: FormEvent) => {
     event.preventDefault();
-    setRepairs(current => [{ ...draft, id: `R-${Date.now()}`, date: new Date().toISOString().slice(0, 10), status: 'pending' }, ...current]);
+    if (!isSupabaseConfigured || !supabase) {
+      Swal.fire('ไม่สามารถบันทึก', 'ยังไม่ได้เชื่อมต่อ Supabase', 'error');
+      return;
+    }
+    const { data, error } = await supabase.from('maintenance_requests').insert({
+      title: draft.title,
+      location: draft.location,
+      reporter_name: draft.reporter,
+      description: draft.description,
+      status: 'pending',
+      reported_on: new Date().toISOString().slice(0, 10)
+    }).select('*').single();
+    if (error) {
+      Swal.fire('บันทึกไม่สำเร็จ', error.message, 'error');
+      return;
+    }
+    setRepairs(current => [{ id: data.id, title: data.title, location: data.location, date: data.reported_on, status: data.status, reporter: data.reporter_name, description: data.description || '' }, ...current]);
     setDraft({ title: '', location: '', reporter: '', description: '' });
     setShowForm(false);
   };
 
   const changeStatus = async (repair: Repair) => {
     const result = await Swal.fire({ title: `อัปเดต ${repair.id}`, input: 'select', inputOptions: { pending: 'รอดำเนินการ', in_progress: 'กำลังดำเนินการ', completed: 'เสร็จสิ้น' }, inputValue: repair.status, inputLabel: 'สถานะงานซ่อม', showCancelButton: true, confirmButtonText: 'บันทึก', cancelButtonText: 'ยกเลิก' });
-    if (result.isConfirmed) setRepairs(current => current.map(item => item.id === repair.id ? { ...item, status: result.value as RepairStatus } : item));
+    if (result.isConfirmed && isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('maintenance_requests').update({ status: result.value as RepairStatus }).eq('id', repair.id);
+      if (error) { Swal.fire('อัปเดตไม่สำเร็จ', error.message, 'error'); return; }
+      setRepairs(current => current.map(item => item.id === repair.id ? { ...item, status: result.value as RepairStatus } : item));
+    }
   };
 
   const deleteRepair = async (repair: Repair) => {
     const result = await Swal.fire({ title: 'ลบใบแจ้งซ่อม?', text: repair.title, icon: 'warning', showCancelButton: true, confirmButtonText: 'ลบ', cancelButtonText: 'ยกเลิก' });
-    if (result.isConfirmed) setRepairs(current => current.filter(item => item.id !== repair.id));
+    if (result.isConfirmed && isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('maintenance_requests').delete().eq('id', repair.id);
+      if (error) { Swal.fire('ลบไม่สำเร็จ', error.message, 'error'); return; }
+      setRepairs(current => current.filter(item => item.id !== repair.id));
+    }
   };
 
   const statusLabel = (status: RepairStatus) => status === 'completed' ? 'เสร็จสิ้น' : status === 'in_progress' ? 'กำลังดำเนินการ' : 'รอดำเนินการ';

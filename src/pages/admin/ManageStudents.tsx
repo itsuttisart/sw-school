@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
-import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateSchoolData } from '@/lib/schoolStore';
+import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateManagedProfile, updateSchoolData } from '@/lib/schoolStore';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.3/1', 'ม.4/1', 'ม.4/2', 'ม.5/1', 'ม.6/1'];
 
@@ -72,6 +72,12 @@ export function AdminManageStudents() {
         const parentIds = parentId ? [parentId] : [];
 
         if (editingStudent && normalizedId) {
+          try {
+            await updateManagedProfile({ ...existing, id: normalizedId, role: 'student', name: normalizedName, studentId, class: className, phone, status, studentType, parentIds }, studentId);
+          } catch (error) {
+            Swal.fire('แก้ไขข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+            return;
+          }
           saveSchoolUser({ ...existing, id: normalizedId, role: 'student', name: normalizedName, studentId, class: className, phone, status, studentType, parentIds });
           updateSchoolData(current => ({
             ...current,
@@ -155,7 +161,7 @@ export function AdminManageStudents() {
     });
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     Swal.fire({
       title: 'ลบข้อมูลนักเรียน?',
       text: "การดำเนินการนี้ไม่สามารถย้อนกลับได้",
@@ -163,12 +169,14 @@ export function AdminManageStudents() {
       showCancelButton: true,
       confirmButtonColor: '#ef4444',
       confirmButtonText: 'ลบข้อมูล'
-    }).then((result) => {
+    }).then(async (result) => {
       if (result.isConfirmed) {
-        deleteManagedProfile(String(id)).catch((error) => {
+        try {
+          await deleteManagedProfile(String(id));
+          Swal.fire('ลบสำเร็จ!', '', 'success');
+        } catch (error) {
           Swal.fire('ลบข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
-        });
-        Swal.fire('ลบสำเร็จ!', '', 'success');
+        }
       }
     });
   };

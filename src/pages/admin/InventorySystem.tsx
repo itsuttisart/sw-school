@@ -2,34 +2,34 @@ import { FormEvent, useEffect, useState } from 'react';
 import { ArrowDownToLine, Box, Package, Pencil, Plus, Search, Trash2, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { readLocalData, writeLocalData } from '@/lib/localData';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import Swal from 'sweetalert2';
 
 type InventoryItem = { id: string; code: string; name: string; category: string; quantity: number; unit: string; location: string };
 type StockMovement = { id: string; itemId: string; code: string; name: string; direction: 'issue' | 'return'; quantity: number; createdAt: string };
 const STORAGE_KEY = 'sw-school:inventory';
 const MOVEMENT_KEY = 'sw-school:inventory-movements';
-const DEFAULT_ITEMS: InventoryItem[] = [
-  { id: 'i-1', code: 'IT-66-001', name: 'โปรเจคเตอร์ Epson EB-X06', category: 'ครุภัณฑ์ไอที', quantity: 12, unit: 'เครื่อง', location: 'ห้องพัสดุ' },
-  { id: 'i-2', code: 'SP-66-045', name: 'ลูกฟุตบอลมาตรฐาน มอก.', category: 'อุปกรณ์กีฬา', quantity: 0, unit: 'ลูก', location: 'ห้องพละ' }
-];
+const DEFAULT_ITEMS: InventoryItem[] = [];
 const emptyItem = (): InventoryItem => ({ id: '', code: '', name: '', category: '', quantity: 0, unit: 'ชิ้น', location: '' });
 
 export function AdminInventorySystem() {
-  const [items, setItems] = useState(() => readLocalData(STORAGE_KEY, DEFAULT_ITEMS));
-  const [movements, setMovements] = useState(() => readLocalData<StockMovement[]>(MOVEMENT_KEY, []));
+  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [movements, setMovements] = useState<StockMovement[]>([]);
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState<InventoryItem | null>(null);
 
   useEffect(() => {
-    if (!writeLocalData(STORAGE_KEY, items)) Swal.fire('บันทึกไม่สำเร็จ', 'พื้นที่จัดเก็บในเบราว์เซอร์อาจเต็ม', 'error');
-  }, [items]);
+    if (!isSupabaseConfigured || !supabase) return;
+    Promise.all([
+      supabase.from('inventory_items').select('*').order('updated_at', { ascending: false }),
+      supabase.from('inventory_movements').select('*').order('created_at', { ascending: false }).limit(100)
+    ]).then(([itemResult, movementResult]) => {
+      if (!itemResult.error) setItems((itemResult.data || []).map(row => ({ id: row.id, code: row.code, name: row.name, category: row.category, quantity: row.quantity, unit: row.unit, location: row.location })));
+      if (!movementResult.error) setMovements((movementResult.data || []).map(row => ({ id: row.id, itemId: row.item_id || '', code: row.item_code, name: row.item_name, direction: row.direction, quantity: row.quantity, createdAt: row.created_at })));
+    });
+  }, []);
 
-  useEffect(() => {
-    if (!writeLocalData(MOVEMENT_KEY, movements)) Swal.fire('บันทึกประวัติไม่สำเร็จ', 'พื้นที่จัดเก็บในเบราว์เซอร์อาจเต็ม', 'error');
-  }, [movements]);
-
-  const saveItem = (event: FormEvent) => {
+  const saveItem = async (event: FormEvent) => {
     event.preventDefault();
     if (!draft) return;
     const normalized = { ...draft, code: draft.code.trim(), name: draft.name.trim(), quantity: Math.max(0, Number(draft.quantity)) };
@@ -38,13 +38,29 @@ export function AdminInventorySystem() {
       Swal.fire('รหัสซ้ำ', 'รหัสพัสดุนี้มีอยู่แล้ว', 'warning');
       return;
     }
-    setItems(current => normalized.id ? current.map(item => item.id === normalized.id ? normalized : item) : [{ ...normalized, id: crypto.randomUUID() }, ...current]);
+    if (!isSupabaseConfigured || !supabase) {
+      Swal.fire('ไม่สามารถบันทึก', 'ยังไม่ได้เชื่อมต่อ Supabase', 'error');
+      return;
+    }
+    if (normalized.id) {
+      const { error } = await supabase.from('inventory_items').update({ code: normalized.code, name: normalized.name, category: normalized.category, quantity: normalized.quantity, unit: normalized.unit, location: normalized.location }).eq('id', normalized.id);
+      if (error) { Swal.fire('บันทึกไม่สำเร็จ', error.message, 'error'); return; }
+      setItems(current => current.map(item => item.id === normalized.id ? normalized : item));
+    } else {
+      const { data, error } = await supabase.from('inventory_items').insert({ code: normalized.code, name: normalized.name, category: normalized.category, quantity: normalized.quantity, unit: normalized.unit, location: normalized.location }).select('*').single();
+      if (error) { Swal.fire('บันทึกไม่สำเร็จ', error.message, 'error'); return; }
+      setItems(current => [{ ...normalized, id: data.id }, ...current]);
+    }
     setDraft(null);
   };
 
   const removeItem = async (item: InventoryItem) => {
     const result = await Swal.fire({ title: 'ลบรายการพัสดุ?', text: `${item.code} ${item.name}`, icon: 'warning', showCancelButton: true, confirmButtonText: 'ลบรายการ', cancelButtonText: 'ยกเลิก' });
-    if (result.isConfirmed) setItems(current => current.filter(candidate => candidate.id !== item.id));
+    if (result.isConfirmed && isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('inventory_items').delete().eq('id', item.id);
+      if (error) { Swal.fire('ลบไม่สำเร็จ', error.message, 'error'); return; }
+      setItems(current => current.filter(candidate => candidate.id !== item.id));
+    }
   };
 
   const moveStock = async (item: InventoryItem, direction: StockMovement['direction']) => {
@@ -58,8 +74,14 @@ export function AdminInventorySystem() {
     });
     if (!result.isConfirmed) return;
     const quantity = Number(result.value);
-    setItems(current => current.map(candidate => candidate.id === item.id ? { ...candidate, quantity: candidate.quantity + (isIssue ? -quantity : quantity) } : candidate));
-    setMovements(current => [{ id: crypto.randomUUID(), itemId: item.id, code: item.code, name: item.name, direction, quantity, createdAt: new Date().toISOString() }, ...current].slice(0, 100));
+    if (!isSupabaseConfigured || !supabase) return;
+    const nextQuantity = item.quantity + (isIssue ? -quantity : quantity);
+    const { error: itemError } = await supabase.from('inventory_items').update({ quantity: nextQuantity }).eq('id', item.id);
+    if (itemError) { Swal.fire('อัปเดตยอดไม่สำเร็จ', itemError.message, 'error'); return; }
+    const { data, error: movementError } = await supabase.from('inventory_movements').insert({ item_id: item.id, item_code: item.code, item_name: item.name, direction, quantity }).select('*').single();
+    if (movementError) { Swal.fire('บันทึกประวัติไม่สำเร็จ', movementError.message, 'error'); return; }
+    setItems(current => current.map(candidate => candidate.id === item.id ? { ...candidate, quantity: nextQuantity } : candidate));
+    setMovements(current => [{ id: data.id, itemId: item.id, code: item.code, name: item.name, direction, quantity, createdAt: data.created_at }, ...current].slice(0, 100));
   };
 
   const filtered = items.filter(item => `${item.code} ${item.name} ${item.category} ${item.location}`.toLowerCase().includes(search.toLowerCase()));

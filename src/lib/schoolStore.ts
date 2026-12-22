@@ -164,6 +164,39 @@ export async function createManagedProfile(user: Omit<User, 'id'> & Partial<Pick
   return data?.id as string | undefined;
 }
 
+export async function updateManagedProfile(user: User, identifier: string, password?: string) {
+  if (!isSupabaseConfigured || !supabase) return false;
+  const { error } = await supabase.functions.invoke('admin-profile', {
+    body: {
+      action: 'update',
+      id: user.id,
+      identifier,
+      password,
+      role: user.role,
+      name: user.name,
+      phone: user.phone,
+      email: user.email,
+      studentId: user.studentId,
+      teacherId: user.teacherId,
+      studentNumber: user.studentNumber,
+      studentType: user.studentType,
+      className: user.class,
+      advisoryClass: user.advisoryClass,
+      department: user.department,
+      position: user.position,
+      relationship: user.relationship,
+      status: user.status,
+      address: user.address,
+      addressDetails: user.addressDetails,
+      province: user.province,
+      district: user.district,
+      subdistrict: user.subdistrict,
+    }
+  });
+  if (error) throw error;
+  return true;
+}
+
 export async function deleteManagedProfile(userId: string) {
   if (isSupabaseConfigured && supabase) {
     const { error } = await supabase.functions.invoke('admin-profile', {
@@ -172,6 +205,83 @@ export async function deleteManagedProfile(userId: string) {
     if (error) throw error;
   }
   deleteSchoolUser(userId);
+}
+
+export async function loadAdminSettings<T>(fallback: T): Promise<T> {
+  if (!isSupabaseConfigured || !supabase) return fallback;
+  const { data, error } = await supabase
+    .from('school_settings')
+    .select('admin_settings')
+    .eq('id', 1)
+    .maybeSingle();
+  if (error || !data?.admin_settings) return fallback;
+  return { ...fallback, ...(data.admin_settings as Partial<T>) };
+}
+
+export async function loadSchoolInformation<T>(fallback: T): Promise<T> {
+  if (!isSupabaseConfigured || !supabase) return fallback;
+  const { data, error } = await supabase
+    .from('school_settings')
+    .select('*')
+    .eq('id', 1)
+    .maybeSingle();
+  if (error || !data) return fallback;
+  const fallbackRecord = fallback as Record<string, unknown>;
+  return {
+    ...fallbackRecord,
+    code: data.school_code || fallbackRecord.code,
+    name: data.name || fallbackRecord.name,
+    shortName: data.short_name || fallbackRecord.shortName,
+    nameEn: data.name_en || fallbackRecord.nameEn,
+    shortNameEn: data.short_name_en || fallbackRecord.shortNameEn,
+    phone: data.phone || fallbackRecord.phone,
+    email: data.email || fallbackRecord.email,
+    addressNo: data.address_no || fallbackRecord.addressNo,
+    moo: data.moo || fallbackRecord.moo,
+    subdistrict: data.subdistrict || fallbackRecord.subdistrict,
+    district: data.district || fallbackRecord.district,
+    province: data.province || fallbackRecord.province,
+    postalCode: data.postal_code || fallbackRecord.postalCode,
+    location: data.map_location || fallbackRecord.location,
+    logo: fallbackRecord.logo,
+    printLogo: fallbackRecord.printLogo,
+  } as T;
+}
+
+export async function saveSchoolInformation(info: Record<string, unknown>) {
+  if (!isSupabaseConfigured || !supabase) return false;
+  const { error } = await supabase
+    .from('school_settings')
+    .upsert({
+      id: 1,
+      school_code: String(info.code || ''),
+      name: String(info.name || ''),
+      short_name: String(info.shortName || ''),
+      name_en: String(info.nameEn || ''),
+      short_name_en: String(info.shortNameEn || ''),
+      phone: String(info.phone || ''),
+      email: String(info.email || ''),
+      address_no: String(info.addressNo || ''),
+      moo: String(info.moo || ''),
+      subdistrict: String(info.subdistrict || ''),
+      district: String(info.district || ''),
+      province: String(info.province || ''),
+      postal_code: String(info.postalCode || ''),
+      map_location: String(info.location || ''),
+      logo_path: String(info.logo || '') || null,
+      print_logo_path: String(info.printLogo || '') || null,
+    }, { onConflict: 'id' });
+  if (error) throw error;
+  return true;
+}
+
+export async function saveAdminSettings(settings: Record<string, unknown>) {
+  if (!isSupabaseConfigured || !supabase) return false;
+  const { error } = await supabase
+    .from('school_settings')
+    .upsert({ id: 1, admin_settings: settings }, { onConflict: 'id' });
+  if (error) throw error;
+  return true;
 }
 
 export function deleteSchoolUser(userId: string) {

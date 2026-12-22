@@ -3,6 +3,9 @@ begin;
 alter table public.profiles
   add column if not exists position text;
 
+alter table public.school_settings
+  add column if not exists admin_settings jsonb not null default '{}'::jsonb;
+
 alter table public.master_data
   drop constraint if exists master_data_category_check;
 
