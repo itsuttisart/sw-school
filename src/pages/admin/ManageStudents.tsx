@@ -1,15 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { GraduationCap, Search, Filter, Edit, Trash2, Plus, Upload, X, Save, FileText, PieChart, Download, BarChart2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
-import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateManagedProfile, updateSchoolData } from '@/lib/schoolStore';
+import { createManagedProfile, deleteManagedProfile, loadAdminSettings, saveSchoolUser, updateManagedProfile, updateSchoolData } from '@/lib/schoolStore';
 import { normalizeThaiMobileNumber, spreadsheetFileToObjects } from '@/lib/spreadsheet';
 import { downloadStudentImportTemplate } from '@/lib/studentTemplate';
+import { DEFAULT_STUDENT_PREFIXES, getPersonPrefixes, resolvePersonName } from '@/lib/personPrefixes';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.3/1', 'ม.4/1', 'ม.4/2', 'ม.5/1', 'ม.6/1'];
-const STUDENT_PREFIXES = ['Mr.', 'Mrs.', 'Ms.', 'นาย', 'นาง', 'นางสาว', 'เด็กชาย', 'เด็กหญิง', 'Master', 'ด.ช.', 'ด.ญ.'];
 
 const normalizeImportHeader = (value: string) => value.replace(/[*()]/g, '').replace(/\s+/g, '').toLowerCase();
 
@@ -45,6 +45,7 @@ function parseStudentBirthDate(value: string) {
 
 export function AdminManageStudents() {
   const [view, setView] = useState<'list' | 'form' | 'report'>('list');
+  const [studentPrefixes, setStudentPrefixes] = useState(DEFAULT_STUDENT_PREFIXES);
   const { users, masterData } = useSchoolData();
   const availableClasses = Array.from(new Set([
     ...AVAILABLE_CLASSES.filter(className => className !== 'ทั้งหมด'),
@@ -61,6 +62,11 @@ export function AdminManageStudents() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterClass, setFilterClass] = useState('ทั้งหมด');
   const [editingStudent, setEditingStudent] = useState<any>(null);
+
+  useEffect(() => {
+    void loadAdminSettings({ studentPrefixes: DEFAULT_STUDENT_PREFIXES })
+      .then(settings => setStudentPrefixes(getPersonPrefixes(settings.studentPrefixes, DEFAULT_STUDENT_PREFIXES)));
+  }, []);
 
   const filteredStudents = students.filter(s => {
     const matchSearch = s.name.includes(searchTerm) || s.studentId.includes(searchTerm);
@@ -218,7 +224,7 @@ export function AdminManageStudents() {
       didOpen: () => {
         document.getElementById('download-student-template')?.addEventListener('click', event => {
           event.preventDefault();
-          downloadStudentImportTemplate();
+          downloadStudentImportTemplate(studentPrefixes);
         });
       },
       preConfirm: () => {
@@ -242,6 +248,9 @@ export function AdminManageStudents() {
         Swal.fire('ไม่พบข้อมูล', 'ไฟล์ไม่มีข้อมูลนักเรียนใต้แถวหัวตาราง', 'warning');
         return;
       }
+      const prefixSettings = await loadAdminSettings({ studentPrefixes: DEFAULT_STUDENT_PREFIXES });
+      const configuredPrefixes = getPersonPrefixes(prefixSettings.studentPrefixes, DEFAULT_STUDENT_PREFIXES);
+      setStudentPrefixes(configuredPrefixes);
 
       let success = 0;
       let updated = 0;
@@ -253,8 +262,12 @@ export function AdminManageStudents() {
       const seenStudentIds = new Set<string>();
       for (const [rowIndex, row] of rows.entries()) {
         const studentId = getStudentImportValue(row, 'รหัสนักเรียน', 'student_id', 'studentid');
-        const prefix = getStudentImportValue(row, 'คำนำหน้าชื่อ', 'prefix');
-        const firstName = getStudentImportValue(row, 'ชื่อ', 'first_name', 'firstname');
+        const parsedName = resolvePersonName(
+          getStudentImportValue(row, 'ชื่อ', 'first_name', 'firstname'),
+          getStudentImportValue(row, 'คำนำหน้าชื่อ', 'prefix'),
+          configuredPrefixes
+        );
+        const { prefix, firstName } = parsedName;
         const lastName = getStudentImportValue(row, 'นามสกุล', 'last_name', 'lastname');
         const educationLevel = getStudentImportValue(row, 'ระดับการศึกษา', 'education_level');
         const classFullName = getStudentImportValue(row, 'ชื่อห้องเรียน(ชื่อเต็ม)', 'class_full_name');
@@ -434,12 +447,12 @@ export function AdminManageStudents() {
   }
 
   if (view === 'form') {
-    const nameParts = String(editingStudent?.name || '').trim().split(/\s+/);
-    const parsedPrefix = STUDENT_PREFIXES.includes(nameParts[0]) ? nameParts[0] : '';
-    const currentPrefix = editingStudent?.prefix || parsedPrefix;
-    const nameOffset = parsedPrefix ? 1 : 0;
-    const currentFirstName = editingStudent?.firstName || nameParts[nameOffset] || '';
-    const currentLastName = editingStudent?.lastName || nameParts.slice(nameOffset + 1).join(' ');
+    const fullName = String(editingStudent?.firstName || editingStudent?.name || '').trim();
+    const parsedName = resolvePersonName(fullName, editingStudent?.prefix || '', studentPrefixes);
+    const nameParts = parsedName.firstName.split(/\s+/).filter(Boolean);
+    const currentPrefix = parsedName.prefix;
+    const currentFirstName = nameParts[0] || '';
+    const currentLastName = editingStudent?.lastName || nameParts.slice(1).join(' ');
     const classLevel = String(editingStudent?.class || '').match(/^ม\.(\d+)/)?.[1];
     const currentEducationLevel = editingStudent?.educationLevel || (classLevel ? `มัธยมศึกษาปีที่ ${classLevel}` : '');
     const currentParentId = editingStudent?.parentIds?.[0] || users.find(user => user.role === 'parent' && user.childrenIds?.includes(editingStudent?.id))?.id || '';
@@ -523,7 +536,7 @@ export function AdminManageStudents() {
                   <label className="block text-sm font-bold text-slate-700 mb-1">คำนำหน้า</label>
                   <select name="prefix" defaultValue={currentPrefix} required={!editingStudent} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
                     <option value="">กรุณาเลือก</option>
-                    {Array.from(new Set([...STUDENT_PREFIXES, ...(currentPrefix ? [currentPrefix] : [])])).map(prefix => <option key={prefix}>{prefix}</option>)}
+                    {Array.from(new Set([...studentPrefixes, ...(currentPrefix ? [currentPrefix] : [])])).map(prefix => <option key={prefix}>{prefix}</option>)}
                   </select>
                 </div>
                 <div className="w-2/3">

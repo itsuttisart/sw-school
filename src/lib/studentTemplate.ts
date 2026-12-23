@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { DEFAULT_STUDENT_PREFIXES, getPersonPrefixes } from './personPrefixes';
 
 const STUDENT_HEADERS = [
   'index',
@@ -54,10 +55,9 @@ const PROVINCES: [string, string][] = [
   ['บึงกาฬ', '97']
 ];
 
-const TITLES = ['Mr.', 'Mrs.', 'Ms.', 'นาย', 'นาง', 'นางสาว', 'เด็กชาย', 'Master', 'เด็กหญิง'];
-
-export function downloadStudentImportTemplate() {
+export function downloadStudentImportTemplate(prefixes: readonly string[] = DEFAULT_STUDENT_PREFIXES) {
   const workbook = XLSX.utils.book_new();
+  const titles = getPersonPrefixes(prefixes, DEFAULT_STUDENT_PREFIXES);
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([STUDENT_HEADERS]), 'Data');
   XLSX.utils.book_append_sheet(
     workbook,
@@ -66,7 +66,7 @@ export function downloadStudentImportTemplate() {
   );
   XLSX.utils.book_append_sheet(
     workbook,
-    XLSX.utils.aoa_to_sheet([['index', 'Title'], ...TITLES.map((title, index) => [index, title])]),
+    XLSX.utils.aoa_to_sheet([['index', 'Title'], ...titles.map((title, index) => [index, title])]),
     'Title'
   );
   XLSX.writeFile(workbook, 'นำเข้าข้อมูลนักเรียน.xlsx');

@@ -9,12 +9,11 @@ import { normalizeThaiMobileNumber } from '@/lib/spreadsheet';
 import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { csvRowsToObjects } from '@/lib/csv';
 import type { User } from '@/lib/types';
+import { DEFAULT_TEACHER_PREFIXES, getPersonPrefixes, resolvePersonName } from '@/lib/personPrefixes';
 import * as XLSX from 'xlsx';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.2/3', 'ม.3/1', 'ม.3/2', 'ม.4/1', 'ม.5/1', 'ม.6/1'];
 const normalizeImportHeader = (value: unknown) => String(value ?? '').normalize('NFC').replace(/[\u00a0\u200b]/g, ' ').replace(/[*()]/g, '').replace(/[\s_-]+/g, '').toLowerCase();
-const STAFF_PREFIXES = ['นาย', 'นาง', 'นางสาว'];
-
 function normalizeStaffPrefix(value: string) {
   const normalized = value.normalize('NFC').replace(/[\s.]/g, '').toLowerCase();
   if (['นส', 'นางสาว'].includes(normalized)) return 'นางสาว';
@@ -25,7 +24,7 @@ function getTeacherNameParts(teacher?: Partial<User> | null) {
   const fullName = String(teacher?.name || '').trim();
   const storedPrefix = String(teacher?.prefix || '').trim();
   const rawPrefix = storedPrefix || ['นางสาว', 'น.ส.', 'น.ส', 'นาง', 'นาย'].find(prefix => fullName.startsWith(`${prefix} `)) || '';
-  const prefix = normalizeStaffPrefix(rawPrefix);
+  const prefix = storedPrefix || normalizeStaffPrefix(rawPrefix);
   const unprefixedName = rawPrefix && fullName.startsWith(rawPrefix)
     ? fullName.slice(rawPrefix.length).trim()
     : fullName;
@@ -60,6 +59,7 @@ export function AdminManageTeachers() {
   const { users, masterData } = useSchoolData();
   const [teacherRoles, setTeacherRoles] = useState<Array<{ id: string; name: string }>>([]);
   const [positions, setPositions] = useState<Array<{ id: number; name: string }>>([]);
+  const [teacherPrefixes, setTeacherPrefixes] = useState(DEFAULT_TEACHER_PREFIXES);
   const teachers = users.filter(user => user.role === 'teacher')
     .map(user => ({ ...user, teacherId: user.teacherId || user.id, department: user.department || 'ไม่ระบุกลุ่มสาระ', advisoryClass: user.advisoryClass || 'ไม่มี', phone: user.phone || '-', email: user.email || '-' }))
     .sort((left, right) => left.teacherId.localeCompare(right.teacherId, undefined, { numeric: true, sensitivity: 'base' }));
@@ -81,10 +81,15 @@ export function AdminManageTeachers() {
           setTeacherRoles(data || []);
         }
       }
-      const settings = await loadAdminSettings<{ positions: Array<{ id: number; name: string }> }>({
+      const settings = await loadAdminSettings<{
+        positions: Array<{ id: number; name: string }>;
+        teacherPrefixes: string[];
+      }>({
         positions: [{ id: 1, name: 'ครูสอนศาสนา' }, { id: 2, name: 'ครูสอนสามัญ' }],
+        teacherPrefixes: DEFAULT_TEACHER_PREFIXES,
       });
       setPositions(settings.positions);
+      setTeacherPrefixes(getPersonPrefixes(settings.teacherPrefixes, DEFAULT_TEACHER_PREFIXES));
     };
     void loadOptions().catch(error => Swal.fire('โหลดข้อมูลครูไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อมต่อระบบได้', 'error'));
   }, []);
@@ -214,6 +219,7 @@ export function AdminManageTeachers() {
           const sheet = XLSX.utils.aoa_to_sheet([title, headers]);
           const workbook = XLSX.utils.book_new();
           XLSX.utils.book_append_sheet(workbook, sheet, 'Sheet1');
+          XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['index', 'Title'], ...teacherPrefixes.map((prefix, index) => [index, prefix])]), 'Title');
           XLSX.writeFile(workbook, 'นำเข้าข้อมูลบุคลากร.xlsx');
         });
       },
@@ -268,6 +274,9 @@ export function AdminManageTeachers() {
         Swal.fire('อ่านไฟล์ไม่สำเร็จ', error instanceof Error ? error.message : 'กรุณาตรวจสอบไฟล์แล้วลองใหม่', 'error');
         return;
       }
+      const prefixSettings = await loadAdminSettings({ teacherPrefixes: DEFAULT_TEACHER_PREFIXES });
+      const configuredPrefixes = getPersonPrefixes(prefixSettings.teacherPrefixes, DEFAULT_TEACHER_PREFIXES);
+      setTeacherPrefixes(configuredPrefixes);
 
       const passwordResult = await Swal.fire({
         title: 'รหัสผ่านเริ่มต้นสำหรับผู้ที่นำเข้า',
@@ -406,8 +415,8 @@ export function AdminManageTeachers() {
         const rowNumber = sheetRowIndex === undefined ? firstDataRow + rowIndex : sheetRowIndex + 1;
         try {
           if (Object.values(row).every(value => !clean(value))) continue;
-          const prefix = normalizeStaffPrefix(get(row, 'คำนำหน้าชื่อ'));
-          const firstName = get(row, 'ชื่อ');
+          const parsedName = resolvePersonName(get(row, 'ชื่อ'), get(row, 'คำนำหน้าชื่อ'), configuredPrefixes);
+          const { prefix, firstName } = parsedName;
           const lastName = get(row, 'นามสกุล');
           const phone = normalizeThaiMobileNumber(get(row, 'เบอร์โทรศัพท์มือถือ'));
           const position = get(row, 'ตำแหน่ง');
@@ -634,8 +643,8 @@ export function AdminManageTeachers() {
                     <div className="col-span-2 flex gap-2">
                       <select name="t-prefix" defaultValue={editingNameParts.prefix} className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white">
                         <option value="">กรุณาเลือก</option>
-                        {STAFF_PREFIXES.map(prefix => <option key={prefix} value={prefix}>{prefix}</option>)}
-                        {editingNameParts.prefix && !STAFF_PREFIXES.includes(editingNameParts.prefix) && <option value={editingNameParts.prefix}>{editingNameParts.prefix}</option>}
+                        {teacherPrefixes.map(prefix => <option key={prefix} value={prefix}>{prefix}</option>)}
+                        {editingNameParts.prefix && !teacherPrefixes.includes(editingNameParts.prefix) && <option value={editingNameParts.prefix}>{editingNameParts.prefix}</option>}
                       </select>
                     </div>
                   </div>

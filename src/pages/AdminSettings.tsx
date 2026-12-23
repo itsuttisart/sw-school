@@ -17,6 +17,7 @@ import { AdminManageClasses } from './admin/ManageClasses';
 import { AdminRoleManagement } from './admin/RoleManagement';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { Building2, Database, School, ShieldCheck, Settings } from 'lucide-react';
+import { DEFAULT_STUDENT_PREFIXES, DEFAULT_TEACHER_PREFIXES, getPersonPrefixes } from '@/lib/personPrefixes';
 
 const SCHOOL_DAYS = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์', 'อาทิตย์'];
 
@@ -30,6 +31,10 @@ export function AdminSettings() {
   const [positions, setPositions] = useState([{ id: 1, name: 'ครูสอนศาสนา' }, { id: 2, name: 'ครูสอนสามัญ' }]);
   const [classrooms, setClassrooms] = useState([{ id: 1, level: 'ม.1', room: '1/1' }, { id: 2, level: 'ม.1', room: '1/2' }]);
   const [workingDays, setWorkingDays] = useState(['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์']);
+  const [teacherPrefixes, setTeacherPrefixes] = useState(DEFAULT_TEACHER_PREFIXES);
+  const [studentPrefixes, setStudentPrefixes] = useState(DEFAULT_STUDENT_PREFIXES);
+  const [newTeacherPrefix, setNewTeacherPrefix] = useState('');
+  const [newStudentPrefix, setNewStudentPrefix] = useState('');
   const [leaveApprovers, setLeaveApprovers] = useState({ leaveEndorserId: '', leaveApproverId: '' });
   const [leaveEndorserSearch, setLeaveEndorserSearch] = useState('');
   const [leaveApproverSearch, setLeaveApproverSearch] = useState('');
@@ -47,7 +52,7 @@ export function AdminSettings() {
 
   const persistAdminSettings = async (overrides: Record<string, unknown> = {}) => {
     const saved = await saveAdminSettings({
-      studentTimes, staffGroups, periods, positions, classrooms, workingDays, ...leaveApprovers, ...overrides,
+      studentTimes, staffGroups, periods, positions, classrooms, workingDays, teacherPrefixes, studentPrefixes, ...leaveApprovers, ...overrides,
     });
     if (!saved) throw new Error('ยังไม่ได้เชื่อมต่อ Supabase จึงบันทึกการตั้งค่าไม่ได้');
   };
@@ -60,6 +65,8 @@ export function AdminSettings() {
       positions: typeof positions;
       classrooms: typeof classrooms;
       workingDays: string[];
+      teacherPrefixes: string[];
+      studentPrefixes: string[];
       leaveEndorserId: string;
       leaveApproverId: string;
     }>({
@@ -69,6 +76,8 @@ export function AdminSettings() {
       positions,
       classrooms,
       workingDays,
+      teacherPrefixes: DEFAULT_TEACHER_PREFIXES,
+      studentPrefixes: DEFAULT_STUDENT_PREFIXES,
       ...leaveApprovers
     }).then((saved) => {
       setStudentTimes(saved.studentTimes);
@@ -77,6 +86,8 @@ export function AdminSettings() {
       setPositions(saved.positions);
       setClassrooms(saved.classrooms);
       setWorkingDays(saved.workingDays);
+      setTeacherPrefixes(getPersonPrefixes(saved.teacherPrefixes, DEFAULT_TEACHER_PREFIXES));
+      setStudentPrefixes(getPersonPrefixes(saved.studentPrefixes, DEFAULT_STUDENT_PREFIXES));
       setLeaveApprovers({ leaveEndorserId: saved.leaveEndorserId, leaveApproverId: saved.leaveApproverId });
     }).catch(() => undefined);
   }, []);
@@ -307,6 +318,34 @@ export function AdminSettings() {
     }
   };
 
+  const addPrefix = (value: string, setValue: React.Dispatch<React.SetStateAction<string>>, prefixes: string[], setPrefixes: React.Dispatch<React.SetStateAction<string[]>>) => {
+    const prefix = value.trim();
+    if (!prefix) return;
+    if (prefixes.some(item => item.toLocaleLowerCase() === prefix.toLocaleLowerCase())) {
+      Swal.fire('มีคำนำหน้านี้แล้ว', 'กรุณาระบุคำนำหน้าที่ไม่ซ้ำกัน', 'warning');
+      return;
+    }
+    setPrefixes(current => [...current, prefix]);
+    setValue('');
+  };
+
+  const savePrefixes = async () => {
+    const nextTeacherPrefixes = getPersonPrefixes(teacherPrefixes, []);
+    const nextStudentPrefixes = getPersonPrefixes(studentPrefixes, []);
+    if (!nextTeacherPrefixes.length || !nextStudentPrefixes.length) {
+      Swal.fire('ตั้งค่าคำนำหน้าไม่ครบ', 'ต้องมีคำนำหน้าอย่างน้อย 1 รายการสำหรับครูและนักเรียน', 'warning');
+      return;
+    }
+    try {
+      await persistAdminSettings({ teacherPrefixes: nextTeacherPrefixes, studentPrefixes: nextStudentPrefixes });
+      setTeacherPrefixes(nextTeacherPrefixes);
+      setStudentPrefixes(nextStudentPrefixes);
+      Swal.fire({ icon: 'success', title: 'บันทึกคำนำหน้าแล้ว', timer: 1500, showConfirmButton: false });
+    } catch (error) {
+      Swal.fire('บันทึกคำนำหน้าไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+    }
+  };
+
   const handleManageTeacherSchedule = () => {
     Swal.fire({
       title: 'ตั้งค่าโครงสร้างการสอน',
@@ -346,6 +385,7 @@ export function AdminSettings() {
             {renderTabButton('periods', <Clock size={18} />, 'จัดการคาบเรียน')}
             {renderTabButton('classrooms', <School size={18} />, 'จัดการห้องเรียน')}
             {renderTabButton('roles', <ShieldCheck size={18} />, 'จัดการสิทธิ์/บทบาท')}
+            {renderTabButton('prefixes', <Users size={18} />, 'คำนำหน้าครู/นักเรียน')}
             {renderTabButton('leave_approvers', <Users size={18} />, 'ผู้พิจารณาการลา')}
             {renderTabButton('working_days', <Calendar size={18} />, 'วันเรียน')}
             
@@ -362,7 +402,7 @@ export function AdminSettings() {
       
 
       <div className="md:col-span-9">
-        {['student_time', 'staff_groups', 'checkin_sys', 'positions', 'teacher_schedule', 'auto_schedule', 'leave_approvers', 'working_days'].includes(activeTab) ? (
+        {['student_time', 'staff_groups', 'checkin_sys', 'positions', 'teacher_schedule', 'auto_schedule', 'leave_approvers', 'working_days', 'prefixes'].includes(activeTab) ? (
           <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-200">
         
         {/* Tab: Student Time */}
@@ -472,6 +512,55 @@ export function AdminSettings() {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {activeTab === 'prefixes' && (
+          <div className="animate-in fade-in duration-300 space-y-8">
+            <div>
+              <h2 className="text-xl font-bold text-slate-800">กำหนดคำนำหน้าครูและนักเรียน</h2>
+              <p className="mt-1 text-sm text-slate-500">รายการนี้ใช้ในแบบฟอร์มและเป็นข้อมูลอ้างอิงขณะนำเข้า Excel หากคำนำหน้าติดอยู่หน้าชื่อ ระบบจะแยกให้อัตโนมัติ</p>
+            </div>
+            {([
+              { label: 'คำนำหน้าครู', prefixes: teacherPrefixes, setPrefixes: setTeacherPrefixes, value: newTeacherPrefix, setValue: setNewTeacherPrefix },
+              { label: 'คำนำหน้านักเรียน', prefixes: studentPrefixes, setPrefixes: setStudentPrefixes, value: newStudentPrefix, setValue: setNewStudentPrefix }
+            ]).map(group => (
+              <section key={group.label} className="space-y-3">
+                <h3 className="font-bold text-slate-800">{group.label}</h3>
+                <div className="flex gap-2">
+                  <Input
+                    value={group.value}
+                    onChange={event => group.setValue(event.target.value)}
+                    onKeyDown={event => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        addPrefix(group.value, group.setValue, group.prefixes, group.setPrefixes);
+                      }
+                    }}
+                    placeholder="เพิ่มคำนำหน้า เช่น นาย, นางสาว"
+                  />
+                  <Button type="button" onClick={() => addPrefix(group.value, group.setValue, group.prefixes, group.setPrefixes)}>
+                    <Plus size={16} className="mr-1" />เพิ่ม
+                  </Button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {group.prefixes.map(prefix => (
+                    <span key={prefix} className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm">
+                      {prefix}
+                      <button
+                        type="button"
+                        aria-label={`ลบคำนำหน้า ${prefix}`}
+                        onClick={() => group.setPrefixes(current => current.filter(item => item !== prefix))}
+                        className="text-slate-400 hover:text-rose-600"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </section>
+            ))}
+            <Button type="button" onClick={() => void savePrefixes()}><Save size={16} className="mr-2" />บันทึกคำนำหน้า</Button>
           </div>
         )}
 
