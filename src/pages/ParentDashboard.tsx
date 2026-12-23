@@ -34,17 +34,17 @@ export function ParentDashboard({ user }: { user: User }) {
             <p className="text-sm text-slate-500 mt-1">ชั้น {child.class}</p>
             
             <div className="w-full mt-8 grid grid-cols-2 gap-3">
-               <div className="relative overflow-hidden bg-gradient-to-br from-amber-50 to-white p-3 rounded-2xl border border-amber-100 flex flex-col items-center">
-                 <Trophy aria-hidden="true" className="pointer-events-none absolute -bottom-2 -right-2 h-12 w-12 text-amber-500/10" />
-                 <Trophy size={20} className="text-amber-500 mb-1" />
-                 <span className="relative z-10 text-[10px] font-bold text-slate-400 uppercase">เกรดเฉลี่ย</span>
-                 <span className="relative z-10 text-lg font-bold text-slate-800">-</span>
+               <div className="relative overflow-hidden bg-gradient-to-br from-amber-700 to-orange-800 p-3 rounded-2xl border border-amber-800 flex flex-col items-center text-white">
+                 <Trophy aria-hidden="true" className="pointer-events-none absolute -bottom-2 -right-2 h-12 w-12 text-white/10" />
+                 <Trophy size={20} className="text-white mb-1" />
+                 <span className="relative z-10 text-[10px] font-bold text-white/80 uppercase">เกรดเฉลี่ย</span>
+                 <span className="relative z-10 text-lg font-bold text-white">-</span>
                </div>
-               <div className="relative overflow-hidden bg-gradient-to-br from-emerald-50 to-white p-3 rounded-2xl border border-emerald-100 flex flex-col items-center">
-                 <Clock aria-hidden="true" className="pointer-events-none absolute -bottom-2 -right-2 h-12 w-12 text-emerald-500/10" />
-                 <Clock size={20} className="text-emerald-500 mb-1" />
-                 <span className="relative z-10 text-[10px] font-bold text-slate-400 uppercase">เข้าเรียน</span>
-                 <span className="relative z-10 text-lg font-bold text-slate-800">{(() => { const records = attendance.filter(record => record.studentId === child.id && record.source === 'daily'); return records.length ? `${Math.round(records.filter(record => record.status === 'present' || record.status === 'late').length / records.length * 100)}%` : '-' })()}</span>
+               <div className="relative overflow-hidden bg-gradient-to-br from-emerald-600 to-emerald-700 p-3 rounded-2xl border border-emerald-700 flex flex-col items-center text-white">
+                 <Clock aria-hidden="true" className="pointer-events-none absolute -bottom-2 -right-2 h-12 w-12 text-white/10" />
+                 <Clock size={20} className="text-white mb-1" />
+                 <span className="relative z-10 text-[10px] font-bold text-white/80 uppercase">เข้าเรียน</span>
+                 <span className="relative z-10 text-lg font-bold text-white">{(() => { const records = attendance.filter(record => record.studentId === child.id && record.source === 'daily'); return records.length ? `${Math.round(records.filter(record => record.status === 'present' || record.status === 'late').length / records.length * 100)}%` : '-' })()}</span>
                </div>
             </div>
           </div>
@@ -71,32 +71,32 @@ export function ParentDashboard({ user }: { user: User }) {
       </div>
 
       {/* Notices */}
-      <div className="relative md:col-span-4 md:row-span-2 overflow-hidden rounded-3xl border border-rose-100 bg-gradient-to-br from-rose-50 via-rose-50 to-white p-6 shadow-sm flex flex-col justify-between">
-        <AlertTriangle aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-rose-500/10" />
+      <div className="relative md:col-span-4 md:row-span-2 overflow-hidden rounded-3xl border border-rose-700 bg-gradient-to-br from-rose-600 to-rose-700 p-6 text-white shadow-sm flex flex-col justify-between">
+        <AlertTriangle aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-white/10" />
         <div className="relative z-10 flex justify-between items-start mb-4">
-          <div className="p-3 bg-rose-50 rounded-2xl text-rose-600">
+          <div className="p-3 bg-white/20 rounded-2xl text-white">
             <AlertTriangle className="w-6 h-6" />
           </div>
-          <span className="text-xs font-bold text-rose-400 uppercase">Action Needed</span>
+          <span className="text-xs font-bold text-white/80 uppercase">Action Needed</span>
         </div>
         <div className="relative z-10">
-          <p className="text-lg font-bold text-slate-800">-</p>
-          <p className="text-slate-500 text-sm mt-1">ยังไม่มีข้อมูลรายการค้างชำระ</p>
+          <p className="text-lg font-bold text-white">-</p>
+          <p className="text-white/80 text-sm mt-1">ยังไม่มีข้อมูลรายการค้างชำระ</p>
         </div>
       </div>
 
       {/* Health */}
-      <div className="relative md:col-span-4 md:row-span-2 overflow-hidden rounded-3xl border border-violet-100 bg-gradient-to-br from-violet-50 via-violet-50 to-white p-6 shadow-sm flex flex-col justify-between">
-        <Heart aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-violet-500/10" />
+      <div className="relative md:col-span-4 md:row-span-2 overflow-hidden rounded-3xl border border-violet-700 bg-gradient-to-br from-violet-600 to-indigo-700 p-6 text-white shadow-sm flex flex-col justify-between">
+        <Heart aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-white/10" />
         <div className="relative z-10 flex justify-between items-start mb-4">
-          <div className="p-3 bg-rose-50 rounded-2xl text-rose-600">
+          <div className="p-3 bg-white/20 rounded-2xl text-white">
             <Heart className="w-6 h-6" />
           </div>
-          <span className="text-xs font-bold text-slate-400">อัปเดตล่าสุด: เมื่อวาน</span>
+          <span className="text-xs font-bold text-white/80">อัปเดตล่าสุด: เมื่อวาน</span>
         </div>
         <div className="relative z-10">
-          <p className="text-lg font-bold text-slate-800">ปกติ</p>
-          <p className="text-slate-500 text-sm mt-1">บันทึกสุขภาพและโภชนาการ</p>
+          <p className="text-lg font-bold text-white">ปกติ</p>
+          <p className="text-white/80 text-sm mt-1">บันทึกสุขภาพและโภชนาการ</p>
         </div>
       </div>
 

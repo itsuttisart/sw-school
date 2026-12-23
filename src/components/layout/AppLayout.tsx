@@ -47,6 +47,22 @@ const mobileNavLabels: Record<string, string> = {
   'แชทกับครูที่ปรึกษา': 'แชท',
 };
 
+const menuIconColors = [
+  { icon: 'text-blue-700', background: 'bg-blue-50' },
+  { icon: 'text-violet-700', background: 'bg-violet-50' },
+  { icon: 'text-amber-700', background: 'bg-amber-50' },
+  { icon: 'text-rose-700', background: 'bg-rose-50' },
+  { icon: 'text-cyan-800', background: 'bg-cyan-50' },
+  { icon: 'text-emerald-700', background: 'bg-emerald-50' },
+  { icon: 'text-orange-700', background: 'bg-orange-50' },
+  { icon: 'text-indigo-700', background: 'bg-indigo-50' },
+];
+
+const getMenuIconColors = (label: string) => {
+  const colorIndex = Array.from(label).reduce((sum, character) => sum + character.charCodeAt(0), 0) % menuIconColors.length;
+  return menuIconColors[colorIndex];
+};
+
 const getMenuItems = (role: string, allowedRoutes?: Set<string>): MenuItem[] => {
   const commonDashboard = { label: 'Dashboard', icon: Home };
   
@@ -284,7 +300,7 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
             return (
               <NavItem 
                 key={item.label} 
-                icon={<Icon size={20} />} 
+                icon={<Icon size={20} className={getMenuIconColors(item.label).icon} />}
                 label={item.label} 
                 active={currentMenu === item.label} 
                 onClick={() => handleMenuClick(item.label)} 
@@ -415,14 +431,14 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
             return (
               <MobileNavItem
                 key={item.label}
-                icon={<Icon size={20} />}
+                icon={<Icon size={20} className={getMenuIconColors(item.label).icon} />}
                 label={mobileNavLabels[item.label] || item.label}
                 active={currentMenu === item.label}
                 onClick={() => handleMenuClick(item.label)}
               />
             );
           })}
-          <MobileNavItem icon={<Menu size={20} />} label="เมนู" active={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)} />
+          <MobileNavItem icon={<Menu size={20} className="text-violet-700" />} label="เมนู" active={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)} />
         </nav>
       </main>
 
@@ -475,8 +491,8 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
                               onClick={() => { handleMenuClick(item.label); }}
                               className={`flex flex-col items-center justify-start p-3 bg-white rounded-2xl border transition-colors shadow-sm ${isActive ? 'border-emerald-500 bg-emerald-50' : 'border-slate-100 hover:border-emerald-300'}`}
                           >
-                              <div className={`w-12 h-12 rounded-full flex items-center justify-center mb-2 ${isActive ? 'bg-emerald-500 text-white' : 'bg-slate-50 text-slate-600'}`}>
-                                <Icon size={24} />
+                              <div className={`w-12 h-12 rounded-full flex items-center justify-center mb-2 ${isActive ? 'bg-emerald-500 text-white' : getMenuIconColors(item.label).background}`}>
+                                <Icon size={24} className={isActive ? 'text-white' : getMenuIconColors(item.label).icon} />
                               </div>
                               <span className={`text-[10px] font-bold text-center leading-tight ${isActive ? 'text-emerald-700' : 'text-slate-700'}`}>{item.label}</span>
                           </button>

@@ -28,47 +28,47 @@ export function StudentDashboard({ user }: { user: User }) {
       </div>
 
       {/* Stats */}
-      <div className="relative md:col-span-3 md:row-span-2 overflow-hidden rounded-3xl border border-amber-100 bg-gradient-to-br from-amber-50 via-amber-50 to-white p-6 shadow-sm flex flex-col justify-between">
-        <Trophy aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-amber-500/10" />
-        <div className="relative z-10 p-3 bg-amber-100/80 rounded-2xl text-amber-600 w-fit mb-4">
+      <div className="relative md:col-span-3 md:row-span-2 overflow-hidden rounded-3xl border border-amber-800 bg-gradient-to-br from-amber-700 to-orange-800 p-6 text-white shadow-sm flex flex-col justify-between">
+        <Trophy aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-white/10" />
+        <div className="relative z-10 p-3 bg-white/20 rounded-2xl text-white w-fit mb-4">
           <Trophy className="w-6 h-6" />
         </div>
         <div className="relative z-10">
-          <p className="text-3xl font-bold text-slate-800">-</p>
-          <h4 className="text-slate-500 text-sm font-medium mt-1">GPA · ยังไม่มีข้อมูล</h4>
+          <p className="text-3xl font-bold text-white">-</p>
+          <h4 className="text-white/80 text-sm font-medium mt-1">GPA · ยังไม่มีข้อมูล</h4>
         </div>
       </div>
       
-      <div className="relative md:col-span-3 md:row-span-2 overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50 to-white p-6 shadow-sm flex flex-col justify-between">
-        <Clock aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-emerald-500/10" />
-        <div className="relative z-10 p-3 bg-emerald-100/80 rounded-2xl text-emerald-600 w-fit mb-4">
+      <div className="relative md:col-span-3 md:row-span-2 overflow-hidden rounded-3xl border border-emerald-700 bg-gradient-to-br from-emerald-600 to-emerald-700 p-6 text-white shadow-sm flex flex-col justify-between">
+        <Clock aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-white/10" />
+        <div className="relative z-10 p-3 bg-white/20 rounded-2xl text-white w-fit mb-4">
           <Clock className="w-6 h-6" />
         </div>
         <div className="relative z-10">
-          <p className="text-3xl font-bold text-slate-800">{attendanceRate === null ? '-' : `${attendanceRate}%`}</p>
-          <h4 className="text-slate-500 text-sm font-medium mt-1">การเข้าเรียน</h4>
+          <p className="text-3xl font-bold text-white">{attendanceRate === null ? '-' : `${attendanceRate}%`}</p>
+          <h4 className="text-white/80 text-sm font-medium mt-1">การเข้าเรียน</h4>
         </div>
       </div>
       
-      <div className="relative md:col-span-3 md:row-span-2 overflow-hidden rounded-3xl border border-rose-100 bg-gradient-to-br from-rose-50 via-rose-50 to-white p-6 shadow-sm flex flex-col justify-between">
-        <BookOpen aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-rose-500/10" />
-        <div className="relative z-10 p-3 bg-rose-100/80 rounded-2xl text-rose-600 w-fit mb-4">
+      <div className="relative md:col-span-3 md:row-span-2 overflow-hidden rounded-3xl border border-rose-700 bg-gradient-to-br from-rose-600 to-rose-700 p-6 text-white shadow-sm flex flex-col justify-between">
+        <BookOpen aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-white/10" />
+        <div className="relative z-10 p-3 bg-white/20 rounded-2xl text-white w-fit mb-4">
           <BookOpen className="w-6 h-6" />
         </div>
         <div className="relative z-10">
-          <p className="text-3xl font-bold text-rose-700">-</p>
-          <h4 className="text-rose-600/80 text-sm font-medium mt-1">งานที่ต้องส่ง · ยังไม่มีข้อมูล</h4>
+          <p className="text-3xl font-bold text-white">-</p>
+          <h4 className="text-white/80 text-sm font-medium mt-1">งานที่ต้องส่ง · ยังไม่มีข้อมูล</h4>
         </div>
       </div>
 
-      <div className="relative md:col-span-3 md:row-span-2 overflow-hidden rounded-3xl border border-violet-100 bg-gradient-to-br from-violet-50 via-violet-50 to-white p-6 shadow-sm flex flex-col justify-between">
-        <Calendar aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-violet-500/10" />
-        <div className="relative z-10 p-3 bg-violet-100/80 rounded-2xl text-violet-600 w-fit mb-4">
+      <div className="relative md:col-span-3 md:row-span-2 overflow-hidden rounded-3xl border border-violet-700 bg-gradient-to-br from-violet-600 to-indigo-700 p-6 text-white shadow-sm flex flex-col justify-between">
+        <Calendar aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-white/10" />
+        <div className="relative z-10 p-3 bg-white/20 rounded-2xl text-white w-fit mb-4">
           <Calendar className="w-6 h-6" />
         </div>
         <div className="relative z-10">
-          <p className="text-3xl font-bold text-slate-800">-</p>
-          <h4 className="text-slate-500 text-sm font-medium mt-1">กิจกรรมเร็วๆนี้ · ยังไม่มีข้อมูล</h4>
+          <p className="text-3xl font-bold text-white">-</p>
+          <h4 className="text-white/80 text-sm font-medium mt-1">กิจกรรมเร็วๆนี้ · ยังไม่มีข้อมูล</h4>
         </div>
       </div>
 

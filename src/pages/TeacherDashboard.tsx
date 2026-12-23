@@ -21,30 +21,30 @@ export function TeacherDashboard({ user }: { user: User }) {
     <div className="grid grid-cols-1 md:grid-cols-12 gap-4 h-full md:grid-rows-6">
       
       {/* Stat 1: Students */}
-      <div className="relative md:col-span-4 md:row-span-2 overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50 to-white p-6 shadow-sm flex flex-col justify-between">
-        <Users aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-emerald-500/10" />
+      <div className="relative md:col-span-4 md:row-span-2 overflow-hidden rounded-3xl border border-emerald-700 bg-gradient-to-br from-emerald-600 to-emerald-700 p-6 text-white shadow-sm flex flex-col justify-between">
+        <Users aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-white/10" />
         <div className="relative z-10 flex justify-between items-start mb-4 md:mb-0">
-          <div className="p-3 bg-emerald-50 rounded-2xl text-emerald-600">
+          <div className="p-3 bg-white/20 rounded-2xl text-white">
             <Users className="w-6 h-6" />
           </div>
         </div>
         <div className="relative z-10">
-          <p className="text-3xl font-bold text-slate-800">{students.length}</p>
-          <p className="text-slate-500 text-sm">นักเรียน{user.advisoryClass ? `ห้อง ${user.advisoryClass}` : 'ในระบบ'}</p>
+          <p className="text-3xl font-bold text-white">{students.length}</p>
+          <p className="text-white/80 text-sm">นักเรียน{user.advisoryClass ? `ห้อง ${user.advisoryClass}` : 'ในระบบ'}</p>
         </div>
       </div>
 
       {/* Stat 2: Tasks */}
-      <div className="relative md:col-span-4 md:row-span-2 overflow-hidden rounded-3xl border border-amber-100 bg-gradient-to-br from-amber-50 via-amber-50 to-white p-6 shadow-sm flex flex-col justify-between">
-        <FileSignature aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-amber-500/10" />
+      <div className="relative md:col-span-4 md:row-span-2 overflow-hidden rounded-3xl border border-amber-800 bg-gradient-to-br from-amber-700 to-orange-800 p-6 text-white shadow-sm flex flex-col justify-between">
+        <FileSignature aria-hidden="true" className="pointer-events-none absolute -bottom-4 -right-3 h-28 w-28 text-white/10" />
         <div className="relative z-10 flex justify-between items-start mb-4 md:mb-0">
-          <div className="p-3 bg-amber-50 rounded-2xl text-amber-600">
+          <div className="p-3 bg-white/20 rounded-2xl text-white">
             <FileSignature className="w-6 h-6" />
           </div>
         </div>
         <div className="relative z-10">
-          <p className="text-3xl font-bold text-slate-800">-</p>
-          <p className="text-slate-500 text-sm">การบ้านรอตรวจ · ยังไม่มีข้อมูล</p>
+          <p className="text-3xl font-bold text-white">-</p>
+          <p className="text-white/80 text-sm">การบ้านรอตรวจ · ยังไม่มีข้อมูล</p>
         </div>
       </div>
 

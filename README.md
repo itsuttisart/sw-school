@@ -145,7 +145,7 @@ supabase secrets set SUPABASE_ANON_KEY=<anon-key>
 supabase functions deploy admin-profile --no-verify-jwt
 ```
 
-Edge Function ต้องตรวจ JWT และ role แอดมินภายในฟังก์ชันเอง จึงไม่อนุญาตให้เรียกสร้างหรือลบบัญชีโดยผู้ใช้ทั่วไป ฟังก์ชันใช้ `SUPABASE_SERVICE_ROLE_KEY` บนฝั่ง server เท่านั้น และต้องไม่ใส่ service-role key ในไฟล์ `.env.local` หรือ GitHub Secrets ของตัวแปร `VITE_*`
+การตั้งค่า `verify_jwt = false` ใน `supabase/config.toml` ช่วยให้ gateway ส่งคำขอ CORS preflight (`OPTIONS`) มาถึงฟังก์ชันได้ โดยฟังก์ชันยังตรวจ JWT และ role แอดมินเองก่อนทำรายการจริง Edge Function ใช้ `SUPABASE_SERVICE_ROLE_KEY` บนฝั่ง server เท่านั้น และต้องไม่ใส่ service-role key ในไฟล์ `.env.local` หรือ GitHub Secrets ของตัวแปร `VITE_*`
 
 เมื่อเพิ่มครู ผู้ปกครอง หรือนักเรียนผ่านหน้าจัดการ ระบบจะสร้างบัญชีใน Supabase Auth พร้อมแถว `public.profiles` และกำหนดรหัสผ่านเริ่มต้นที่แอดมินตั้งผ่านหน้าเว็บ การแก้ไขจะอัปเดตโปรไฟล์ และการลบจะลบทั้ง Auth และโปรไฟล์ หลังอัปเดต Edge Function ให้ deploy `admin-profile` ใหม่ด้วย
 

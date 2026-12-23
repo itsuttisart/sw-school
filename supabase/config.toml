@@ -1,0 +1,2 @@
+[functions.admin-profile]
+verify_jwt = false
