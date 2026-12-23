@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateManagedProfile, updateSchoolData } from '@/lib/schoolStore';
-import { csvRowsToObjects } from '@/lib/csv';
+import { downloadSpreadsheetTemplate, spreadsheetFileToObjects } from '@/lib/spreadsheet';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.3/1', 'ม.4/1', 'ม.4/2', 'ม.5/1', 'ม.6/1'];
 
@@ -124,11 +124,11 @@ export function AdminManageStudents() {
 
   const handleImportExcel = () => {
     Swal.fire({
-      title: 'นำเข้าข้อมูลนักเรียนจาก CSV',
+      title: 'นำเข้าข้อมูลนักเรียนจาก Excel หรือ CSV',
       html: `
         <div class="text-sm text-slate-500 mb-2">กรุณาเลือกไฟล์ .xlsx หรือ .csv</div>
        <div class="mb-4">
-         <a href="#" onclick="event.preventDefault(); alert('ดาวน์โหลดไฟล์แม่แบบ (Template) เรียบร้อย');" class="text-xs text-blue-600 hover:underline flex items-center justify-center gap-1">
+         <a id="download-student-template" href="#" class="text-xs text-blue-600 hover:underline flex items-center justify-center gap-1">
            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
            ดาวน์โหลดไฟล์แม่แบบ (Template)
          </a>
@@ -139,6 +139,12 @@ export function AdminManageStudents() {
       confirmButtonText: 'อัปโหลด',
       cancelButtonText: 'ยกเลิก',
       confirmButtonColor: '#10b981',
+      didOpen: () => {
+        document.getElementById('download-student-template')?.addEventListener('click', event => {
+          event.preventDefault();
+          downloadSpreadsheetTemplate('แม่แบบข้อมูลนักเรียน.xlsx', ['student_id', 'name', 'class', 'phone', 'status', 'student_type', 'password']);
+        });
+      },
       preConfirm: () => {
         const fileInput = document.getElementById('excel-file') as HTMLInputElement;
         if (!fileInput.files || fileInput.files.length === 0) {
@@ -149,7 +155,13 @@ export function AdminManageStudents() {
     }).then(async (result) => {
       if (!result.isConfirmed) return;
       const file = result.value as File;
-      const rows = csvRowsToObjects(await file.text());
+      let rows: Record<string, string>[];
+      try {
+        rows = await spreadsheetFileToObjects(file);
+      } catch (error) {
+        Swal.fire('อ่านไฟล์ไม่สำเร็จ', error instanceof Error ? error.message : 'กรุณาตรวจสอบไฟล์แล้วลองใหม่', 'error');
+        return;
+      }
       let success = 0;
       let failed = 0;
       for (const row of rows) {
