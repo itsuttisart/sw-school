@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateManagedProfile, updateSchoolData } from '@/lib/schoolStore';
-import { spreadsheetFileToObjects } from '@/lib/spreadsheet';
+import { normalizeThaiMobileNumber, spreadsheetFileToObjects } from '@/lib/spreadsheet';
 import { downloadStudentImportTemplate } from '@/lib/studentTemplate';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.3/1', 'ม.4/1', 'ม.4/2', 'ม.5/1', 'ม.6/1'];
@@ -244,11 +244,14 @@ export function AdminManageStudents() {
       }
 
       let success = 0;
+      let updated = 0;
+      let duplicateRows = 0;
       let incompleteData = 0;
       let failedToCreate = 0;
       let firstDataError = '';
       let firstCreateError = '';
-      for (const row of rows) {
+      const seenStudentIds = new Set<string>();
+      for (const [rowIndex, row] of rows.entries()) {
         const studentId = getStudentImportValue(row, 'รหัสนักเรียน', 'student_id', 'studentid');
         const prefix = getStudentImportValue(row, 'คำนำหน้าชื่อ', 'prefix');
         const firstName = getStudentImportValue(row, 'ชื่อ', 'first_name', 'firstname');
@@ -258,8 +261,14 @@ export function AdminManageStudents() {
         const className = getStudentImportValue(row, 'ชื่อห้องเรียน(ชื่อย่อ)', 'class', 'class_name');
         const religionClass = getStudentImportValue(row, 'ชื่อห้องเรียนศาสนา', 'religion_class', 'religion_class_name');
         const status = getStudentImportValue(row, 'สถานะ', 'status');
+        if (studentId && seenStudentIds.has(studentId)) {
+          duplicateRows += 1;
+          continue;
+        }
+        if (studentId) seenStudentIds.add(studentId);
         if (!studentId || !prefix || !firstName || !lastName || !educationLevel || !classFullName || !className || !status) {
           incompleteData += 1;
+          if (!firstDataError) firstDataError = `แถวข้อมูล ${rowIndex + 1}: ขาดข้อมูลในคอลัมน์บังคับ`;
           continue;
         }
         let birthDate: string | undefined;
@@ -271,7 +280,7 @@ export function AdminManageStudents() {
           continue;
         }
 
-        const phone = getStudentImportValue(row, 'เบอร์โทร', 'phone');
+        const phone = normalizeThaiMobileNumber(getStudentImportValue(row, 'เบอร์โทร', 'phone'));
         const email = getStudentImportValue(row, 'e-Mail Address', 'email');
         const houseNo = getStudentImportValue(row, 'ที่อยู่บ้านเลขที่', 'house_no');
         const moo = getStudentImportValue(row, 'หมู่ที่', 'moo');
@@ -315,10 +324,18 @@ export function AdminManageStudents() {
             address: [houseNo, moo && `หมู่ ${moo}`, street, subdistrict, district, province, postalCode].filter(Boolean).join(' ') || undefined,
             parentIds: []
           };
-          const id = await createManagedProfile(user, studentId, 'Password123!');
-          if (!id) throw new Error('ไม่สามารถเชื่อมต่อ Supabase เพื่อสร้างบัญชีได้');
-          saveSchoolUser({ ...user, id });
-          success += 1;
+          const existing = users.find(existingUser => existingUser.role === 'student' && existingUser.studentId === studentId);
+          if (existing) {
+            const updatedUser = { ...existing, ...user, id: existing.id, parentIds: existing.parentIds || [] };
+            await updateManagedProfile(updatedUser, studentId);
+            saveSchoolUser(updatedUser);
+            updated += 1;
+          } else {
+            const id = await createManagedProfile(user, studentId, 'Password123!');
+            if (!id) throw new Error('ไม่สามารถเชื่อมต่อ Supabase เพื่อสร้างบัญชีได้');
+            saveSchoolUser({ ...user, id });
+            success += 1;
+          }
         } catch (error) {
           failedToCreate += 1;
           if (!firstCreateError) firstCreateError = error instanceof Error ? error.message : 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ';
@@ -328,7 +345,9 @@ export function AdminManageStudents() {
       const failed = incompleteData + failedToCreate;
       const summary = [
         `สำเร็จ ${success} รายการ`,
+        ...(updated ? [`อัปเดตบัญชีเดิม ${updated} รายการ`] : []),
         `ไม่สำเร็จ ${failed} รายการ`,
+        ...(duplicateRows ? [`ข้ามรายการรหัสนักเรียนซ้ำในไฟล์ ${duplicateRows} รายการ`] : []),
         ...(incompleteData ? [`ข้อมูลไม่ครบตามคอลัมน์บังคับ: ${incompleteData} รายการ`] : []),
         ...(firstDataError ? [`รายละเอียดข้อมูล: ${firstDataError}`] : []),
         ...(failedToCreate ? [`สร้างบัญชีไม่สำเร็จ: ${failedToCreate} รายการ`, `รายละเอียด: ${firstCreateError}`] : [])

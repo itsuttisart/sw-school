@@ -158,8 +158,22 @@ export function saveSchoolUser(user: User) {
   return published;
 }
 
+async function adminProfileError(error: Error & { context?: unknown }) {
+  if (error.context instanceof Response) {
+    try {
+      const body: unknown = await error.context.clone().json();
+      if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string') {
+        return new Error(body.error);
+      }
+    } catch {
+      return error;
+    }
+  }
+  return error;
+}
+
 export async function createManagedProfile(user: Omit<User, 'id'> & Partial<Pick<User, 'id'>>, identifier: string, password: string) {
-  if (!isSupabaseConfigured || !supabase) return null;
+  if (!isSupabaseConfigured || !supabase) throw new Error('ยังไม่ได้ตั้งค่าการเชื่อมต่อ Supabase');
   const { data, error } = await supabase.functions.invoke('admin-profile', {
     body: {
       action: 'create',
@@ -212,12 +226,12 @@ export async function createManagedProfile(user: Omit<User, 'id'> & Partial<Pick
       subdistrict: user.subdistrict,
     }
   });
-  if (error) throw error;
+  if (error) throw await adminProfileError(error);
   return data?.id as string | undefined;
 }
 
 export async function updateManagedProfile(user: User, identifier: string, password?: string) {
-  if (!isSupabaseConfigured || !supabase) return false;
+  if (!isSupabaseConfigured || !supabase) throw new Error('ยังไม่ได้ตั้งค่าการเชื่อมต่อ Supabase');
   const { error } = await supabase.functions.invoke('admin-profile', {
     body: {
       action: 'update',
@@ -271,7 +285,7 @@ export async function updateManagedProfile(user: User, identifier: string, passw
       subdistrict: user.subdistrict,
     }
   });
-  if (error) throw error;
+  if (error) throw await adminProfileError(error);
   return true;
 }
 

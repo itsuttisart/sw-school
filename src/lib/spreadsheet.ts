@@ -26,6 +26,11 @@ export async function spreadsheetFileToObjects(file: File): Promise<Record<strin
     })));
 }
 
+export function normalizeThaiMobileNumber(value: string) {
+  const compact = value.trim().replace(/[\s()-]/g, '');
+  return /^[689]\d{8}$/.test(compact) ? `0${compact}` : compact;
+}
+
 export function downloadSpreadsheetTemplate(fileName: string, headers: string[]) {
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headers]), 'Sheet1');

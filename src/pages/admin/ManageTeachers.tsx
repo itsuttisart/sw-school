@@ -5,11 +5,32 @@ import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { createManagedProfile, deleteManagedProfile, loadAdminSettings, saveSchoolUser, updateManagedProfile } from '@/lib/schoolStore';
+import { normalizeThaiMobileNumber } from '@/lib/spreadsheet';
 import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { csvRowsToObjects } from '@/lib/csv';
 import * as XLSX from 'xlsx';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.2/3', 'ม.3/1', 'ม.3/2', 'ม.4/1', 'ม.5/1', 'ม.6/1'];
+const normalizeImportHeader = (value: unknown) => String(value ?? '').normalize('NFC').replace(/[\u00a0\u200b]/g, ' ').replace(/[*()]/g, '').replace(/[\s_-]+/g, '').toLowerCase();
+
+function normalizeStaffBirthDate(value: string) {
+  if (!value) return undefined;
+  const yearFirst = value.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  const dayFirst = value.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  const parts = yearFirst
+    ? [Number(yearFirst[1]), Number(yearFirst[2]), Number(yearFirst[3])]
+    : dayFirst
+      ? [Number(dayFirst[3]), Number(dayFirst[2]), Number(dayFirst[1])]
+      : null;
+  if (!parts) throw new Error(`รูปแบบวันเกิดไม่ถูกต้อง: ${value}`);
+  let [year, month, day] = parts;
+  if (year >= 2400) year -= 543;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day) {
+    throw new Error(`วันเกิดไม่ถูกต้อง: ${value}`);
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
 
 export function AdminManageTeachers() {
   const { users, masterData } = useSchoolData();
@@ -178,23 +199,22 @@ export function AdminManageTeachers() {
       let rows: Record<string, unknown>[] = [];
       try {
         if (/\.(xlsx|xls)$/i.test(file.name)) {
-          const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+          const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
           const firstSheetName = workbook.SheetNames[0];
           const sheet = firstSheetName ? workbook.Sheets[firstSheetName] : undefined;
           if (!sheet) throw new Error('ไม่พบแผ่นงานในไฟล์ Excel');
 
           const sheetRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
-          const normalizeHeader = (value: unknown) => String(value ?? '').replace(/[*()]/g, '').replace(/\s+/g, '').toLowerCase();
-          const requiredHeaders = ['ชื่อ', 'นามสกุล', 'เบอร์โทรศัพท์มือถือ'].map(normalizeHeader);
+          const requiredHeaders = ['ชื่อ', 'นามสกุล', 'เบอร์โทรศัพท์มือถือ'].map(normalizeImportHeader);
           const headerRowIndex = sheetRows.slice(0, 10).findIndex(row => {
-            const headers = row.map(normalizeHeader);
+            const headers = row.map(normalizeImportHeader);
             return requiredHeaders.every(header => headers.includes(header));
           });
           if (headerRowIndex < 0) {
             throw new Error('ไม่พบหัวตารางที่ต้องมี: ชื่อ, นามสกุล และ เบอร์โทรศัพท์มือถือ');
           }
 
-          rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { range: headerRowIndex, defval: '' });
+          rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { range: headerRowIndex, defval: '', raw: false });
         } else if (/\.csv$/i.test(file.name)) {
           rows = csvRowsToObjects(await file.text()) as unknown as Record<string, unknown>[];
         } else {
@@ -217,58 +237,87 @@ export function AdminManageTeachers() {
       });
       if (!passwordResult.isConfirmed || String(passwordResult.value || '').length < 6) return;
 
-      const clean = (value: unknown) => String(value ?? '').trim();
+      const clean = (value: unknown) => {
+        if (value instanceof Date) {
+          return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, '0')}-${String(value.getUTCDate()).padStart(2, '0')}`;
+        }
+        return String(value ?? '').replace(/\u00a0/g, ' ').trim();
+      };
       const get = (row: Record<string, unknown>, ...keys: string[]) => {
         const keyMap = Object.keys(row).reduce<Record<string, string>>((map, key) => {
-          map[key.replace(/[*()]/g, '').replace(/\s+/g, '').toLowerCase()] = key;
+          map[normalizeImportHeader(key)] = key;
           return map;
         }, {});
         for (const key of keys) {
-          const normalized = key.replace(/[*()]/g, '').replace(/\s+/g, '').toLowerCase();
+          const normalized = normalizeImportHeader(key);
           if (keyMap[normalized]) return clean(row[keyMap[normalized]]);
         }
         return '';
       };
 
       let success = 0;
+      let updated = 0;
+      let duplicateRows = 0;
       let incompleteData = 0;
       let failedToCreate = 0;
       let firstCreateError = '';
-      for (const row of rows) {
+      const seenPhones = new Set<string>();
+      const seenTeacherIds = new Set<string>();
+      for (const [rowIndex, row] of rows.entries()) {
         const prefix = get(row, 'คำนำหน้าชื่อ');
         const firstName = get(row, 'ชื่อ');
         const lastName = get(row, 'นามสกุล');
-        const phone = get(row, 'เบอร์โทรศัพท์มือถือ');
+        const phone = normalizeThaiMobileNumber(get(row, 'เบอร์โทรศัพท์มือถือ'));
         const position = get(row, 'ตำแหน่ง');
         const roleName = get(row, 'บทบาท');
         const name = `${prefix ? `${prefix} ` : ''}${firstName} ${lastName}`.trim();
         if (!phone || !firstName || !lastName) { incompleteData += 1; continue; }
-        const role = teacherRoles.find(item => item.name.trim().toLowerCase() === roleName.trim().toLowerCase());
-        if (!role || !positions.some(item => item.name === position)) {
+        const teacherId = get(row, 'รหัสอ้างอิง');
+        if (seenPhones.has(phone) || (teacherId && seenTeacherIds.has(teacherId))) {
+          duplicateRows += 1;
+          continue;
+        }
+        seenPhones.add(phone);
+        if (teacherId) seenTeacherIds.add(teacherId);
+        const role = teacherRoles.find(item => normalizeImportHeader(item.name) === normalizeImportHeader(roleName));
+        const configuredPosition = positions.find(item => normalizeImportHeader(item.name) === normalizeImportHeader(position));
+        if (!role || !configuredPosition) {
           failedToCreate += 1;
-          if (!firstCreateError) firstCreateError = `ไม่พบบทบาท "${roleName}" หรือตำแหน่ง "${position}" ที่กำหนดไว้ในระบบ`;
+          if (!firstCreateError) {
+            const missing = [
+              !role && `บทบาท "${roleName}"`,
+              !configuredPosition && `ตำแหน่ง "${position}"`
+            ].filter(Boolean).join(' และ ');
+            firstCreateError = `แถวข้อมูล ${rowIndex + 1}: ไม่พบ${missing}ในระบบ กรุณาเพิ่มค่าดังกล่าวในหน้าตั้งค่าก่อนนำเข้า`;
+          }
           continue;
         }
         try {
-          const teacherId = get(row, 'รหัสอ้างอิง');
+          const birthDate = normalizeStaffBirthDate(get(row, 'วัน/เดือน/ปี เกิด'));
           const user: Parameters<typeof createManagedProfile>[0] & Record<string, unknown> = {
-            role: 'teacher', customRoleId: role.id, name, phone, teacherId, email: get(row, 'E-Mail') || undefined,
-            department: role.name, position, showMobilePhone: false, showEmail: false,
+            role: 'teacher', customRoleId: role.id, name, phone, teacherId: teacherId || undefined, email: get(row, 'E-Mail') || undefined,
+            department: role.name, position: configuredPosition.name, showMobilePhone: false, showEmail: false,
             prefix, nameEn: get(row, 'ชื่อ(EN)'), lastNameEn: get(row, 'นามสกุลชื่อ(EN)'),
-            nationalId: get(row, 'เลขบัตรประชาชน'), birthDate: get(row, 'วัน/เดือน/ปี เกิด'),
+            nationalId: get(row, 'เลขบัตรประชาชน'), birthDate,
             houseNo: get(row, 'ที่อยู่บ้านเลขที่'), moo: get(row, 'หมู่ที่'), soi: get(row, 'ซอย'), street: get(row, 'ถนน'),
             subdistrict: get(row, 'แขวง/ตำบล'), district: get(row, 'เขต/อำเภอ'), province: get(row, 'จังหวัด'), postalCode: get(row, 'รหัสไปรษณีย์'),
             cardId: get(row, 'รหัสบัตร'), referenceId: teacherId,
             status: get(row, 'สถานะ') || 'ปฏิบัติงานปกติ', advisoryClass: 'ไม่มี'
           };
-          const id = await createManagedProfile(user, phone, String(passwordResult.value));
-          if (!id) {
-            failedToCreate += 1;
-            firstCreateError ||= 'ระบบไม่สามารถสร้างบัญชีได้ กรุณาตรวจสอบการเชื่อมต่อ Supabase';
-            continue;
+          const existing = users.find(existingUser => existingUser.role === 'teacher' && (
+            (teacherId && existingUser.teacherId === teacherId)
+            || normalizeThaiMobileNumber(existingUser.phone || '') === phone
+          ));
+          if (existing) {
+            await updateManagedProfile({ ...existing, ...user, id: existing.id }, phone);
+            saveSchoolUser({ ...existing, ...user, id: existing.id });
+            updated += 1;
+          } else {
+            const id = await createManagedProfile(user, phone, String(passwordResult.value));
+            if (!id) throw new Error('ระบบไม่สามารถสร้างบัญชีได้ กรุณาตรวจสอบการเชื่อมต่อ Supabase');
+            saveSchoolUser({ ...user, id });
+            success += 1;
           }
-          saveSchoolUser({ ...user, id });
-          success += 1;
         } catch (error) {
           failedToCreate += 1;
           if (!firstCreateError) firstCreateError = error instanceof Error ? error.message : 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ';
@@ -277,7 +326,9 @@ export function AdminManageTeachers() {
       const failed = incompleteData + failedToCreate;
       const summary = [
         `สำเร็จ ${success} รายการ`,
+        ...(updated ? [`อัปเดตบัญชีเดิม ${updated} รายการ`] : []),
         `ไม่สำเร็จ ${failed} รายการ`,
+        ...(duplicateRows ? [`ข้ามรายการซ้ำในไฟล์ ${duplicateRows} รายการ`] : []),
         ...(incompleteData ? [`ข้อมูลไม่ครบ (ชื่อ/นามสกุล/เบอร์โทรศัพท์มือถือ): ${incompleteData} รายการ`] : []),
         ...(failedToCreate ? [`สร้างบัญชีไม่สำเร็จ: ${failedToCreate} รายการ`, `รายละเอียด: ${firstCreateError}`] : [])
       ];
