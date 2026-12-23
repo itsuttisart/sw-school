@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
-import { createManagedProfile, deleteManagedProfile, loadAdminSettings, saveSchoolUser, updateManagedProfile } from '@/lib/schoolStore';
+import { createManagedProfile, deleteManagedProfile, loadAdminSettings, saveAdminSettings, saveSchoolUser, updateManagedProfile } from '@/lib/schoolStore';
 import { normalizeThaiMobileNumber } from '@/lib/spreadsheet';
 import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { csvRowsToObjects } from '@/lib/csv';
@@ -169,7 +169,7 @@ export function AdminManageTeachers() {
            ดาวน์โหลดไฟล์แม่แบบ (Template)
          </a>
        </div>
-        <input type="file" id="excel-file" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100" accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel">
+        <input type="file" id="excel-file" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100" accept=".csv,.xls,.xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel">
       `,
       showCancelButton: true,
       confirmButtonText: 'อัปโหลด',
@@ -200,7 +200,7 @@ export function AdminManageTeachers() {
       let firstDataRow = 2;
       try {
         if (/\.(xlsx|xls)$/i.test(file.name)) {
-          const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+          const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
           const firstSheetName = workbook.SheetNames[0];
           const sheet = firstSheetName ? workbook.Sheets[firstSheetName] : undefined;
           if (!sheet) throw new Error('ไม่พบแผ่นงานในไฟล์ Excel');
@@ -216,7 +216,17 @@ export function AdminManageTeachers() {
           }
 
           firstDataRow = headerRowIndex + 2;
-          rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { range: headerRowIndex, defval: '', raw: false, blankrows: true });
+          rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { range: headerRowIndex, defval: '', raw: true, blankrows: false });
+
+          // แปลงวันเกิดที่เป็นเซลล์วันที่ (ตัวเลขของ Excel) โดยตรง เพื่อไม่ให้รูปแบบหรือเขตเวลาทำให้วันผิด
+          const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
+          for (const row of rows) {
+            for (const [key, value] of Object.entries(row)) {
+              if (normalizeImportHeader(key) !== normalizeImportHeader('วัน/เดือน/ปี เกิด') || typeof value !== 'number') continue;
+              const date = XLSX.SSF.parse_date_code(value, { date1904 });
+              if (date) row[key] = `${date.y}-${String(date.m).padStart(2, '0')}-${String(date.d).padStart(2, '0')}`;
+            }
+          }
         } else if (/\.csv$/i.test(file.name)) {
           rows = csvRowsToObjects(await file.text()) as unknown as Record<string, unknown>[];
         } else {
@@ -240,9 +250,6 @@ export function AdminManageTeachers() {
       if (!passwordResult.isConfirmed || String(passwordResult.value || '').length < 6) return;
 
       const clean = (value: unknown) => {
-        if (value instanceof Date) {
-          return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, '0')}-${String(value.getUTCDate()).padStart(2, '0')}`;
-        }
         return String(value ?? '').replace(/\u00a0/g, ' ').trim();
       };
       const get = (row: Record<string, unknown>, ...keys: string[]) => {
@@ -256,6 +263,64 @@ export function AdminManageTeachers() {
         }
         return '';
       };
+
+      // ตรวจหาบทบาท/ตำแหน่งในไฟล์ที่ยังไม่มีในระบบ แล้วให้ผู้ดูแลยืนยันก่อนสร้าง
+      let availableRoles = teacherRoles;
+      let availablePositions = positions;
+      const findMissing = (column: string, existing: Array<{ name: string }>) => {
+        const missing = new Map<string, string>();
+        for (const row of rows) {
+          const value = get(row, column);
+          const key = normalizeImportHeader(value);
+          if (key && !existing.some(item => normalizeImportHeader(item.name) === key)) missing.set(key, value);
+        }
+        return Array.from(missing.values());
+      };
+      const missingRoles = findMissing('บทบาท', availableRoles);
+      const missingPositions = findMissing('ตำแหน่ง', availablePositions);
+      if (isSupabaseConfigured && supabase && (missingRoles.length || missingPositions.length)) {
+        const confirmation = await Swal.fire({
+          title: 'พบบทบาท/ตำแหน่งใหม่',
+          text: [
+            missingRoles.length ? `บทบาท: ${missingRoles.join(', ')}` : '',
+            missingPositions.length ? `ตำแหน่ง: ${missingPositions.join(', ')}` : '',
+            'ต้องการเพิ่มเข้าระบบแล้วนำเข้าต่อหรือไม่ (บทบาทใหม่ต้องกำหนดสิทธิ์เมนูภายหลัง)',
+          ].filter(Boolean).join(' | '),
+          icon: 'question',
+          showCancelButton: true,
+          confirmButtonText: 'เพิ่มและนำเข้า',
+          cancelButtonText: 'ยกเลิก',
+          confirmButtonColor: '#10b981'
+        });
+        if (!confirmation.isConfirmed) return;
+        try {
+          if (missingRoles.length) {
+            const { data, error } = await supabase.from('custom_roles')
+              .insert(missingRoles.map(roleName => ({ name: roleName, category: 'teacher' })))
+              .select('id,name');
+            if (error) throw error;
+            availableRoles = [...availableRoles, ...(data || [])];
+            setTeacherRoles(availableRoles);
+          }
+          if (missingPositions.length) {
+            // อ่านค่าล่าสุดก่อนบันทึก เพื่อไม่ให้เขียนทับการตั้งค่าอื่น
+            const { data, error } = await supabase.from('school_settings').select('admin_settings').eq('id', 1).maybeSingle();
+            if (error) throw error;
+            const settings = (data?.admin_settings || {}) as Record<string, unknown>;
+            const saved = (settings.positions as typeof positions | undefined) || availablePositions;
+            const added = missingPositions
+              .filter(positionName => !saved.some(item => normalizeImportHeader(item.name) === normalizeImportHeader(positionName)))
+              .map((positionName, index) => ({ id: Date.now() + index, name: positionName }));
+            availablePositions = [...saved, ...added];
+            await saveAdminSettings({ ...settings, positions: availablePositions });
+            setPositions(availablePositions);
+          }
+        } catch (error) {
+          const message = (error as { message?: string })?.message || 'ไม่สามารถบันทึกได้';
+          Swal.fire('เพิ่มบทบาท/ตำแหน่งไม่สำเร็จ', message, 'error');
+          return;
+        }
+      }
 
       let success = 0;
       let updated = 0;
@@ -306,7 +371,8 @@ export function AdminManageTeachers() {
       });
 
       for (const [rowIndex, row] of rows.entries()) {
-        const rowNumber = firstDataRow + rowIndex;
+        const sheetRowIndex = (row as { __rowNum__?: number }).__rowNum__;
+        const rowNumber = sheetRowIndex === undefined ? firstDataRow + rowIndex : sheetRowIndex + 1;
         try {
           if (Object.values(row).every(value => !clean(value))) continue;
           const prefix = get(row, 'คำนำหน้าชื่อ');
@@ -329,8 +395,8 @@ export function AdminManageTeachers() {
           }
           seenPhones.add(phone);
           if (teacherId) seenTeacherIds.add(teacherId);
-          const role = teacherRoles.find(item => normalizeImportHeader(item.name) === normalizeImportHeader(roleName));
-          const configuredPosition = positions.find(item => normalizeImportHeader(item.name) === normalizeImportHeader(position));
+          const role = availableRoles.find(item => normalizeImportHeader(item.name) === normalizeImportHeader(roleName));
+          const configuredPosition = availablePositions.find(item => normalizeImportHeader(item.name) === normalizeImportHeader(position));
           if (!role || !configuredPosition) {
             failedToCreate += 1;
             const missing = [
@@ -677,4 +743,3 @@ export function AdminManageTeachers() {
     </div>
   );
 }
-
