@@ -197,6 +197,7 @@ export function AdminManageTeachers() {
       if (!result.isConfirmed) return;
       const file = result.value as File;
       let rows: Record<string, unknown>[] = [];
+      let firstDataRow = 2;
       try {
         if (/\.(xlsx|xls)$/i.test(file.name)) {
           const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
@@ -214,7 +215,8 @@ export function AdminManageTeachers() {
             throw new Error('ไม่พบหัวตารางที่ต้องมี: ชื่อ, นามสกุล และ เบอร์โทรศัพท์มือถือ');
           }
 
-          rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { range: headerRowIndex, defval: '', raw: false });
+          firstDataRow = headerRowIndex + 2;
+          rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { range: headerRowIndex, defval: '', raw: false, blankrows: true });
         } else if (/\.csv$/i.test(file.name)) {
           rows = csvRowsToObjects(await file.text()) as unknown as Record<string, unknown>[];
         } else {
@@ -260,39 +262,85 @@ export function AdminManageTeachers() {
       let duplicateRows = 0;
       let incompleteData = 0;
       let failedToCreate = 0;
-      let firstCreateError = '';
+      let completed = 0;
+      const failedRows: string[] = [];
+      const skippedRows: string[] = [];
       const seenPhones = new Set<string>();
       const seenTeacherIds = new Set<string>();
+      const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      })[character] || character);
+      const updateProgress = () => {
+        const percentage = Math.round((completed / rows.length) * 100);
+        const popup = Swal.getPopup();
+        const label = popup?.querySelector<HTMLElement>('[data-import-progress-label]');
+        const bar = popup?.querySelector<HTMLElement>('[data-import-progress-bar]');
+        const progress = popup?.querySelector<HTMLElement>('[data-import-progress]');
+        if (label) label.textContent = `ประมวลผล ${completed} จาก ${rows.length} รายการ`;
+        if (bar) bar.style.width = `${percentage}%`;
+        if (progress) progress.setAttribute('aria-valuenow', String(percentage));
+        const percentageLabel = popup?.querySelector<HTMLElement>('[data-import-progress-percent]');
+        if (percentageLabel) percentageLabel.textContent = `${percentage}%`;
+      };
+      Swal.fire({
+        title: 'กำลังนำเข้าข้อมูลบุคลากร',
+        html: `
+          <div style="text-align:left">
+            <div style="display:flex;justify-content:space-between;margin-bottom:8px">
+              <span data-import-progress-label>ประมวลผล 0 จาก ${rows.length} รายการ</span>
+              <strong data-import-progress-percent>0%</strong>
+            </div>
+            <div data-import-progress role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="height:10px;overflow:hidden;border-radius:9999px;background:#e2e8f0">
+              <div data-import-progress-bar style="height:100%;width:0%;background:#059669;transition:width 150ms ease"></div>
+            </div>
+          </div>
+        `,
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        showConfirmButton: false,
+        didOpen: () => Swal.showLoading()
+      });
+
       for (const [rowIndex, row] of rows.entries()) {
-        const prefix = get(row, 'คำนำหน้าชื่อ');
-        const firstName = get(row, 'ชื่อ');
-        const lastName = get(row, 'นามสกุล');
-        const phone = normalizeThaiMobileNumber(get(row, 'เบอร์โทรศัพท์มือถือ'));
-        const position = get(row, 'ตำแหน่ง');
-        const roleName = get(row, 'บทบาท');
-        const name = `${prefix ? `${prefix} ` : ''}${firstName} ${lastName}`.trim();
-        if (!phone || !firstName || !lastName) { incompleteData += 1; continue; }
-        const teacherId = get(row, 'รหัสอ้างอิง');
-        if (seenPhones.has(phone) || (teacherId && seenTeacherIds.has(teacherId))) {
-          duplicateRows += 1;
-          continue;
-        }
-        seenPhones.add(phone);
-        if (teacherId) seenTeacherIds.add(teacherId);
-        const role = teacherRoles.find(item => normalizeImportHeader(item.name) === normalizeImportHeader(roleName));
-        const configuredPosition = positions.find(item => normalizeImportHeader(item.name) === normalizeImportHeader(position));
-        if (!role || !configuredPosition) {
-          failedToCreate += 1;
-          if (!firstCreateError) {
+        const rowNumber = firstDataRow + rowIndex;
+        try {
+          if (Object.values(row).every(value => !clean(value))) continue;
+          const prefix = get(row, 'คำนำหน้าชื่อ');
+          const firstName = get(row, 'ชื่อ');
+          const lastName = get(row, 'นามสกุล');
+          const phone = normalizeThaiMobileNumber(get(row, 'เบอร์โทรศัพท์มือถือ'));
+          const position = get(row, 'ตำแหน่ง');
+          const roleName = get(row, 'บทบาท');
+          const name = `${prefix ? `${prefix} ` : ''}${firstName} ${lastName}`.trim();
+          if (!prefix || !firstName || !lastName || !phone) {
+            incompleteData += 1;
+            failedRows.push(`แถว ${rowNumber}: ข้อมูลบังคับไม่ครบ (คำนำหน้าชื่อ, ชื่อ, นามสกุล หรือเบอร์โทรศัพท์มือถือ)`);
+            continue;
+          }
+          const teacherId = get(row, 'รหัสอ้างอิง');
+          if (seenPhones.has(phone) || (teacherId && seenTeacherIds.has(teacherId))) {
+            duplicateRows += 1;
+            skippedRows.push(`แถว ${rowNumber}: เบอร์โทรหรือรหัสอ้างอิงซ้ำในไฟล์`);
+            continue;
+          }
+          seenPhones.add(phone);
+          if (teacherId) seenTeacherIds.add(teacherId);
+          const role = teacherRoles.find(item => normalizeImportHeader(item.name) === normalizeImportHeader(roleName));
+          const configuredPosition = positions.find(item => normalizeImportHeader(item.name) === normalizeImportHeader(position));
+          if (!role || !configuredPosition) {
+            failedToCreate += 1;
             const missing = [
               !role && `บทบาท "${roleName}"`,
               !configuredPosition && `ตำแหน่ง "${position}"`
             ].filter(Boolean).join(' และ ');
-            firstCreateError = `แถวข้อมูล ${rowIndex + 1}: ไม่พบ${missing}ในระบบ กรุณาเพิ่มค่าดังกล่าวในหน้าตั้งค่าก่อนนำเข้า`;
+            failedRows.push(`แถว ${rowNumber}: ไม่พบ${missing}ในระบบ กรุณาเพิ่มค่าดังกล่าวในการตั้งค่าก่อนนำเข้า`);
+            continue;
           }
-          continue;
-        }
-        try {
+
           const birthDate = normalizeStaffBirthDate(get(row, 'วัน/เดือน/ปี เกิด'));
           const user: Parameters<typeof createManagedProfile>[0] & Record<string, unknown> = {
             role: 'teacher', customRoleId: role.id, name, phone, teacherId: teacherId || undefined, email: get(row, 'E-Mail') || undefined,
@@ -320,21 +368,26 @@ export function AdminManageTeachers() {
           }
         } catch (error) {
           failedToCreate += 1;
-          if (!firstCreateError) firstCreateError = error instanceof Error ? error.message : 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ';
+          failedRows.push(`แถว ${rowNumber}: ${error instanceof Error ? error.message : 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ'}`);
+        } finally {
+          completed += 1;
+          updateProgress();
+          if (completed % 10 === 0 || completed === rows.length) {
+            await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+          }
         }
       }
+      Swal.close();
       const failed = incompleteData + failedToCreate;
-      const summary = [
-        `สำเร็จ ${success} รายการ`,
-        ...(updated ? [`อัปเดตบัญชีเดิม ${updated} รายการ`] : []),
-        `ไม่สำเร็จ ${failed} รายการ`,
-        ...(duplicateRows ? [`ข้ามรายการซ้ำในไฟล์ ${duplicateRows} รายการ`] : []),
-        ...(incompleteData ? [`ข้อมูลไม่ครบ (ชื่อ/นามสกุล/เบอร์โทรศัพท์มือถือ): ${incompleteData} รายการ`] : []),
-        ...(failedToCreate ? [`สร้างบัญชีไม่สำเร็จ: ${failedToCreate} รายการ`, `รายละเอียด: ${firstCreateError}`] : [])
-      ];
+      const summary = `<div style="text-align:left">
+        <p>สำเร็จ ${success} รายการ${updated ? ` · อัปเดตบัญชีเดิม ${updated} รายการ` : ''}</p>
+        <p>ไม่สำเร็จ ${failed} รายการ${duplicateRows ? ` · ข้ามรายการซ้ำในไฟล์ ${duplicateRows} รายการ` : ''}</p>
+        ${failedRows.length ? `<details open style="margin-top:12px"><summary>รายละเอียดแถวที่ไม่ผ่าน (${failedRows.length})</summary><pre style="max-height:260px;overflow:auto;white-space:pre-wrap;text-align:left;font-size:12px">${escapeHtml(failedRows.join('\n'))}</pre></details>` : ''}
+        ${skippedRows.length ? `<details style="margin-top:8px"><summary>รายการที่ข้าม (${skippedRows.length})</summary><pre style="max-height:180px;overflow:auto;white-space:pre-wrap;text-align:left;font-size:12px">${escapeHtml(skippedRows.join('\n'))}</pre></details>` : ''}
+      </div>`;
       Swal.fire({
         title: 'นำเข้าข้อมูลครู',
-        text: summary.join('\n'),
+        html: summary,
         icon: failed ? 'warning' : 'success'
       });
     });
