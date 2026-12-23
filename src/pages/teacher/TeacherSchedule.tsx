@@ -5,21 +5,42 @@ import { Button } from '@/components/ui/Button';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { recordAttendance, useAttendanceSnapshot } from '@/lib/attendanceStore';
-import { loadSchedules } from '@/lib/schoolStore';
+import { loadAdminSettings, loadSchedules } from '@/lib/schoolStore';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
-const DAYS = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'];
-const PERIOD_TIMES = ['08:30-09:20', '09:20-10:10', '10:10-11:00', '11:00-11:50', '13:00-13:50', '13:50-14:40'];
+const DEFAULT_DAYS = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'];
 
 export function TeacherSchedule({ user }: { user: User }) {
   const { users } = useSchoolData();
   const attendance = useAttendanceSnapshot();
   const [activeView, setActiveView] = useState<'schedule' | 'attendance'>('schedule');
   const [selectedClass, setSelectedClass] = useState<{ day: string; period: number; className: string; subject: string } | null>(null);
-  const [schedules, setSchedules] = useState<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>([]);
-  useEffect(() => { loadSchedules().then(setSchedules).catch(() => undefined); }, []);
+  const [schedules, setSchedules] = useState<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string; teacherId?: string }>>([]);
+  const [days, setDays] = useState(DEFAULT_DAYS);
+  const [periods, setPeriods] = useState<Array<{ id: number; time: string }>>([]);
+  useEffect(() => {
+    const loadSchedule = async () => {
+      const [entries, settings] = await Promise.all([
+        loadSchedules(),
+        loadAdminSettings<{ workingDays: string[] }>({ workingDays: DEFAULT_DAYS }),
+      ]);
+      setSchedules(entries);
+      setDays(Array.isArray(settings.workingDays) && settings.workingDays.length ? settings.workingDays : DEFAULT_DAYS);
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase.from('school_periods').select('period_number,starts_at,ends_at').eq('active', true).order('period_number');
+        if (error) throw error;
+        setPeriods((data || []).map(period => ({
+          id: period.period_number,
+          time: `${period.starts_at.slice(0, 5)}-${period.ends_at.slice(0, 5)}`,
+        })));
+      }
+    };
+    void loadSchedule().catch(error => Swal.fire('โหลดตารางสอนไม่สำเร็จ', error instanceof Error ? error.message : 'เกิดข้อผิดพลาดในการเชื่อมต่อ', 'error'));
+  }, []);
   const today = new Date().toISOString().slice(0, 10);
   const subjectId = selectedClass ? `${selectedClass.subject}:${selectedClass.className}` : '';
-  const roster = users.filter(student => student.role === 'student' && student.studentId && student.class === selectedClass?.className);
+  const roster = users.filter(student => student.role === 'student' && student.studentId
+    && (student.class === selectedClass?.className || student.religionClass === selectedClass?.className));
   const students = roster.map((student, index) => ({
     id: student.id,
     name: student.name,
@@ -28,9 +49,10 @@ export function TeacherSchedule({ user }: { user: User }) {
   }));
 
   const handleClassClick = (slot: { day: string; period: number; className: string; subject: string }) => {
+    const periodTime = periods.find(item => item.id === slot.period)?.time || '';
     Swal.fire({
       title: `${slot.subject}`,
-      text: `ห้อง ${slot.className} | ${slot.day} · คาบ ${slot.period} (${PERIOD_TIMES[slot.period - 1]})`,
+      text: `ห้อง ${slot.className} | ${slot.day} · คาบ ${slot.period}${periodTime ? ` (${periodTime})` : ''}`,
       icon: 'info',
       showCancelButton: true,
       confirmButtonText: 'เช็คชื่อเข้าเรียน',
@@ -70,7 +92,7 @@ export function TeacherSchedule({ user }: { user: User }) {
             <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
               <Users className="text-emerald-500" /> เช็คชื่อ: {selectedClass.subject}
             </h2>
-            <p className="text-slate-500 text-sm mt-1">ห้อง {selectedClass.className} | {selectedClass.day} · คาบ {selectedClass.period} ({PERIOD_TIMES[selectedClass.period - 1]})</p>
+            <p className="text-slate-500 text-sm mt-1">ห้อง {selectedClass.className} | {selectedClass.day} · คาบ {selectedClass.period} ({periods.find(period => period.id === selectedClass.period)?.time || '-'})</p>
           </div>
           <Button onClick={saveAttendance} className="bg-emerald-600 hover:bg-emerald-700 text-white shadow-md">
             <Save size={18} className="mr-2" /> บันทึกข้อมูล
@@ -148,16 +170,19 @@ export function TeacherSchedule({ user }: { user: User }) {
           <thead>
             <tr>
               <th className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-600 text-center w-24">วัน / เวลา</th>
-              {PERIOD_TIMES.map(time => <th key={time} className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-600 text-center">{time}</th>)}
+              {periods.map(period => <th key={period.id} className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-600 text-center">{period.time}</th>)}
             </tr>
           </thead>
           <tbody>
-            {DAYS.map(day => (
+            {days.map(day => (
               <tr key={day}>
                 <td className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-700 text-center">{day}</td>
-                {PERIOD_TIMES.map((_, index) => {
-                  const period = index + 1;
-                  const slot = schedules.find(item => item.day === day && item.period === period && (item.teacher.includes(user.name) || item.teacher === user.name || Boolean(user.advisoryClass && item.className === user.advisoryClass)));
+                {periods.map(({ id: period }) => {
+                  const slot = schedules.find(item => item.day === day && item.period === period && (
+                    item.teacherId === user.id
+                    || (!item.teacherId && item.teacher === user.name)
+                    || Boolean(user.advisoryClass && item.className === user.advisoryClass)
+                  ));
                   return <td key={period} className="p-2 border border-slate-200 text-center h-24 align-top">
                     {slot ? (
                       <div

@@ -161,7 +161,7 @@ export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
                 aria-label={`เลข ${digit}`}
                 onClick={() => addDigit(digit)}
                 disabled={isSubmitting || (mode === 'unlock' && Date.now() < lockedUntil)}
-                className="h-12 rounded-xl border border-slate-200 bg-slate-50 text-lg font-semibold text-slate-800 transition-colors hover:bg-emerald-50 active:bg-emerald-100 disabled:opacity-50"
+                className="h-12 w-12 rounded-full border border-slate-200 bg-slate-50 text-lg font-semibold text-slate-800 shadow-sm transition-all duration-150 hover:scale-105 hover:bg-emerald-50 active:scale-90 active:bg-emerald-100 disabled:opacity-50 motion-reduce:transition-none"
               >
                 {digit}
               </button>
@@ -172,7 +172,7 @@ export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
               aria-label="เลข 0"
               onClick={() => addDigit('0')}
               disabled={isSubmitting || (mode === 'unlock' && Date.now() < lockedUntil)}
-              className="h-12 rounded-xl border border-slate-200 bg-slate-50 text-lg font-semibold text-slate-800 transition-colors hover:bg-emerald-50 active:bg-emerald-100 disabled:opacity-50"
+              className="h-12 w-12 rounded-full border border-slate-200 bg-slate-50 text-lg font-semibold text-slate-800 shadow-sm transition-all duration-150 hover:scale-105 hover:bg-emerald-50 active:scale-90 active:bg-emerald-100 disabled:opacity-50 motion-reduce:transition-none"
             >
               0
             </button>
@@ -181,7 +181,7 @@ export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
               aria-label="ลบตัวเลขล่าสุด"
               onClick={deleteDigit}
               disabled={isSubmitting}
-              className="flex h-12 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:bg-rose-50 hover:text-rose-600 active:bg-rose-100 disabled:opacity-50"
+              className="flex h-12 w-12 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-600 shadow-sm transition-all duration-150 hover:scale-105 hover:bg-rose-50 hover:text-rose-600 active:scale-90 active:bg-rose-100 disabled:opacity-50 motion-reduce:transition-none"
             >
               <Delete size={20} />
             </button>

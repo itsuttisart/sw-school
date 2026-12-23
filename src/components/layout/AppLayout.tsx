@@ -14,6 +14,7 @@ import { ArrowLeft, MessageSquare,
  } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
+import { MenuPermissionProvider, MenuPermission } from '@/lib/menuPermissions';
 
 interface AppLayoutProps {
   user: User;
@@ -94,34 +95,6 @@ const getMenuItems = (role: string, allowedRoutes?: Set<string>): MenuItem[] => 
       
       { label: 'ตั้งค่า', isHeader: true },
       { label: 'ตั้งค่าระบบ', icon: Settings },
-      
-      { label: '--- มุมมองของครู ---', isHeader: true },
-      { label: 'ลงเวลาปฏิบัติงาน', icon: Clock },
-      { label: 'เช็คชื่อ', icon: ClipboardCheck },
-      { label: 'บันทึกคะแนน', icon: Award },
-      { label: 'สแกนมาโรงเรียน', icon: MonitorPlay },
-      { label: 'รายชื่อนักเรียน', icon: Users },
-      { label: 'ข้อมูลนักเรียน', icon: FileText },
-      { label: 'ข้อมูลผู้ปกครอง', icon: Users },
-      { label: 'แชทกับผู้ปกครอง', icon: MessageCircle },
-      
-      { label: '--- มุมมองของนักเรียน ---', isHeader: true },
-      { label: 'ข้อมูลส่วนตัว', icon: UserCircle },
-      { label: 'ตารางเรียน', icon: BookOpen },
-      { label: 'การเข้าเรียน', icon: Clock },
-      { label: 'การบ้าน', icon: FileEdit },
-      { label: 'คะแนน', icon: BarChart },
-      { label: 'ผลการเรียน', icon: GraduationCap },
-      { label: 'ข่าวสาร', icon: Megaphone },
-      { label: 'ปฏิทินกิจกรรม', icon: Calendar },
-      { label: 'เอกสาร', icon: FileText },
-      { label: 'กิจกรรม/ผลงาน', icon: Trophy },
-      { label: 'แจ้งเตือน', icon: Bell },
-      
-      { label: '--- มุมมองของผู้ปกครอง ---', isHeader: true },
-      { label: 'ข้อมูลบุตร', icon: UserCircle },
-      { label: 'การมาเรียน', icon: Clock },
-      { label: 'แชทกับครูที่ปรึกษา', icon: MessageCircle }
     ];
     return allowedRoutes
       ? items.filter(item => item.isHeader || item.label === 'Dashboard' || allowedRoutes.has(item.label) || allowedRoutes.has(item.label.replace('คำขอลา', 'ยื่นลา')))
@@ -135,6 +108,7 @@ const getMenuItems = (role: string, allowedRoutes?: Set<string>): MenuItem[] => 
       { label: 'ลงเวลาปฏิบัติงาน', icon: Clock },
       { label: 'ตารางสอน', icon: CalendarDays },
       { label: 'เช็คชื่อ', icon: ClipboardCheck },
+      { label: 'คำขอลา', icon: CalendarDays },
       { label: 'เช็คชื่อละหมาด', icon: Heart },
       { label: 'บันทึกคะแนน', icon: Award },
       
@@ -221,6 +195,8 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
   const [simulationRole, setSimulationRole] = useState<User['role'] | ''>('');
   const [simulationSearch, setSimulationSearch] = useState('');
   const [allowedRoutes, setAllowedRoutes] = useState<Set<string>>(new Set());
+  const [menuPermissions, setMenuPermissions] = useState<Map<string, MenuPermission>>(new Map());
+  const [permissionsReady, setPermissionsReady] = useState(false);
   const [schoolLogo, setSchoolLogo] = useState(() => readLocalData<{ logo?: string }>('sw-school:school-info', {}).logo || '');
 
   useEffect(() => {
@@ -237,15 +213,50 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
     if (!isSupabaseConfigured || !supabase) return;
 
     supabase.rpc('allowed_menu_items').then(({ data, error }) => {
-      if (error || !Array.isArray(data)) return;
+      if (error || !Array.isArray(data)) {
+        console.error('Failed to load menu permissions:', error);
+        return;
+      }
+      const nextPermissions = new Map<string, MenuPermission>();
+      for (const item of data as Array<{ key?: string; label?: string; route?: string; can_view?: boolean; can_create?: boolean; can_update?: boolean; can_delete?: boolean }>) {
+        if (!item.key) continue;
+        const legacyAdminAccess = user.role === 'admin';
+        nextPermissions.set(item.key, {
+          can_view: item.can_view ?? true,
+          can_create: item.can_create ?? legacyAdminAccess,
+          can_update: item.can_update ?? legacyAdminAccess,
+          can_delete: item.can_delete ?? legacyAdminAccess,
+        });
+      }
+      setMenuPermissions(nextPermissions);
       setAllowedRoutes(new Set([
         'Dashboard',
-        ...data.flatMap((item: { key?: string; label?: string; route?: string }) =>
-          [item.key, item.label, item.route].filter((value): value is string => Boolean(value))
+        ...data.flatMap((item: { key?: string; label?: string; route?: string; can_view?: boolean }) =>
+          item.can_view === false ? [] : [item.key, item.label, item.route].filter((value): value is string => Boolean(value))
         )
       ]));
+      setPermissionsReady(true);
     });
   }, []);
+
+  const handleSimulationRoleChange = (role: User['role'] | '') => {
+    setSimulationRole(role);
+    setSimulationSearch('');
+    onSimulateUser?.(null);
+    onMenuChange('Dashboard');
+  };
+
+  const handleSimulationSearchChange = (search: string) => {
+    setSimulationSearch(search);
+    const candidate = simulationRole
+      ? getUsersByRole(simulationRole).find(user => {
+        const haystack = `${user.name} ${user.phone || ''} ${user.studentId || ''} ${user.teacherId || ''} ${user.username || ''}`.toLowerCase();
+        return haystack.includes(search.toLowerCase()) || search === user.name;
+      })
+      : undefined;
+    onSimulateUser?.(candidate || null);
+    if (candidate) onMenuChange('Dashboard');
+  };
 
   const handleLogout = () => {
     Swal.fire({
@@ -271,14 +282,16 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
     }
   };
 
-  const allMenuItems = getMenuItems(user.role);
-  const menuItems = isSupabaseConfigured
+  const displayRole = simulatedUser?.role || user.role;
+  const allMenuItems = getMenuItems(displayRole);
+  const menuItems = isSupabaseConfigured && permissionsReady && !simulatedUser
     ? allMenuItems.filter(item => item.isHeader || allowedRoutes.has(item.label) || allowedRoutes.has(item.label.replace('คำขอลา', 'ยื่นลา')))
     : allMenuItems;
-  const allMobileNavItems = getMobileNavItems(user.role);
-  const mobileNavItems = isSupabaseConfigured
+  const allMobileNavItems = getMobileNavItems(displayRole);
+  const mobileNavItems = isSupabaseConfigured && permissionsReady && !simulatedUser
     ? allMobileNavItems.filter(item => allowedRoutes.has(item.label))
     : allMobileNavItems;
+  const permissionState = { ready: permissionsReady, permissions: menuPermissions };
 
   
 
@@ -291,7 +304,7 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
           <span className="font-bold text-xl tracking-tight">SW-SCHOOL</span>
         </div>
         <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
-          <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-3 mb-2">Menu - {user.role}</div>
+          <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-3 mb-2">Menu - {displayRole}</div>
           {menuItems.map((item, idx) => {
             if (item.isHeader) {
               return <div key={idx} className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-3 mb-2 mt-6">{item.label}</div>;
@@ -360,7 +373,7 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
         {/* Desktop Header */}
         <header className="hidden md:flex h-16 shrink-0 bg-white border-b border-slate-200 px-8 items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">🟢 {user.role} DASHBOARD</span>
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${simulatedUser ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'}`}>{simulatedUser ? 'จำลองมุมมอง' : '🟢'} {displayRole} DASHBOARD</span>
             <h1 className="text-lg font-bold text-slate-800 ml-4">ภาพรวมการทำงาน</h1>
           </div>
           <div className="flex items-center gap-4">
@@ -370,12 +383,7 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
                   <select
                     className="text-xs border border-indigo-200 rounded p-1 bg-white text-indigo-900 font-medium outline-none"
                     value={simulationRole}
-                    onChange={(event) => {
-                      const role = event.target.value as User['role'] | '';
-                      setSimulationRole(role);
-                      setSimulationSearch('');
-                      if (!role) onSimulateUser(null);
-                    }}
+                    onChange={(event) => handleSimulationRoleChange(event.target.value as User['role'] | '')}
                   >
                     <option value="">(ตัวเอง)</option>
                     <option value="teacher">ครู</option>
@@ -387,16 +395,7 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
                       <input
                         list="simulation-users"
                         value={simulationSearch}
-                        onChange={(event) => {
-                          const search = event.target.value;
-                          setSimulationSearch(search);
-                          const candidates = getUsersByRole(simulationRole);
-                          const found = candidates.find(candidate => {
-                            const haystack = `${candidate.name} ${candidate.phone || ''} ${candidate.studentId || ''} ${candidate.teacherId || ''} ${candidate.username || ''}`.toLowerCase();
-                            return haystack.includes(search.toLowerCase()) || search === candidate.name;
-                          });
-                          onSimulateUser(found || null);
-                        }}
+                        onChange={(event) => handleSimulationSearchChange(event.target.value)}
                         placeholder="ค้นหาชื่อ / รหัส / เบอร์"
                         className="w-44 text-xs border border-indigo-200 rounded p-1.5 bg-white text-indigo-900 outline-none"
                       />
@@ -419,10 +418,14 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
 
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-4 md:p-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8" style={{ WebkitOverflowScrolling: 'touch' }}>
           <div className="max-w-6xl mx-auto w-full min-h-full">
-            {children}
+            <MenuPermissionProvider value={permissionState}>
+              <div inert={Boolean(simulatedUser)} aria-label={simulatedUser ? 'มุมมองจำลองแบบอ่านอย่างเดียว' : undefined}>
+                {children}
+              </div>
+            </MenuPermissionProvider>
           </div>
         </div>
-        <WelcomePopup user={simulatedUser || user} />
+        {!simulatedUser && <WelcomePopup user={user} />}
 
         {/* Mobile Bottom Nav */}
         <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex justify-around items-center px-2 z-40" style={{ height: 'calc(4rem + env(safe-area-inset-bottom))', paddingBottom: 'env(safe-area-inset-bottom)' }}>
@@ -453,6 +456,29 @@ export function AppLayout({ user, onLogout, children, currentMenu, onMenuChange,
           </div>
           
           <div className="flex-1 overflow-y-auto p-4 pb-24" onClick={e => e.stopPropagation()}>
+            {user.role === 'admin' && onSimulateUser && (
+              <section className="mb-4 rounded-2xl border border-indigo-200 bg-indigo-50 p-3">
+                <h3 className="mb-2 text-xs font-bold text-indigo-800">จำลองมุมมองข้อมูล (อ่านอย่างเดียว)</h3>
+                <select value={simulationRole} onChange={event => handleSimulationRoleChange(event.target.value as User['role'] | '')} className="mb-2 h-10 w-full rounded-lg border border-indigo-200 bg-white px-2 text-sm">
+                  <option value="">แอดมินสูงสุด</option>
+                  <option value="teacher">ครู</option>
+                  <option value="student">นักเรียน</option>
+                  <option value="parent">ผู้ปกครอง</option>
+                </select>
+                {simulationRole && (
+                  <input
+                    list="mobile-simulation-users"
+                    value={simulationSearch}
+                    onChange={event => handleSimulationSearchChange(event.target.value)}
+                    placeholder="ค้นหาชื่อ / รหัส / เบอร์"
+                    className="h-10 w-full rounded-lg border border-indigo-200 bg-white px-3 text-sm"
+                  />
+                )}
+                <datalist id="mobile-simulation-users">
+                  {simulationRole && getUsersByRole(simulationRole).map(candidate => <option key={candidate.id} value={candidate.name} />)}
+                </datalist>
+              </section>
+            )}
             <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
               <button
                 type="button"

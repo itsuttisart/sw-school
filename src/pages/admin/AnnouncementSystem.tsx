@@ -1,101 +1,185 @@
-import React, { useState } from 'react';
-import { Megaphone, Plus, Bell, Save, X, Eye, Edit, Trash2 } from 'lucide-react';
+import React, { FormEvent, useEffect, useState } from 'react';
+import { Bell, Edit, Eye, Megaphone, Plus, Save, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { useMenuPermission } from '@/lib/menuPermissions';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import Swal from 'sweetalert2';
 
-export function AdminAnnouncementSystem() {
-  const [view, setView] = useState<'list' | 'create'>('list');
-  const [targetAudience, setTargetAudience] = useState({
-    student: true,
-    parent: true,
-    teacher: true
-  });
+type Audience = 'student' | 'parent' | 'teacher';
+type Announcement = {
+  id: string;
+  title: string;
+  content: string;
+  audience_roles: Audience[];
+  published: boolean;
+  published_at: string | null;
+  created_at: string;
+};
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    Swal.fire({
-      title: 'สร้างประกาศสำเร็จ',
-      text: 'ระบบได้ส่งประกาศไปยังกลุ่มเป้าหมายแล้ว',
-      icon: 'success',
-      timer: 1500,
-      showConfirmButton: false
-    }).then(() => setView('list'));
+const audienceLabels: Record<Audience, string> = {
+  student: 'นักเรียน',
+  parent: 'ผู้ปกครอง',
+  teacher: 'ครู/บุคลากร',
+};
+
+export function AdminAnnouncementSystem() {
+  const permission = useMenuPermission('announcements');
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [editing, setEditing] = useState<Announcement | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  const [title, setTitle] = useState('');
+  const [content, setContent] = useState('');
+  const [audiences, setAudiences] = useState<Audience[]>(['student', 'parent', 'teacher']);
+
+  useEffect(() => {
+    const loadAnnouncements = async () => {
+      if (!isSupabaseConfigured || !supabase) {
+        setIsLoading(false);
+        return;
+      }
+      const { data, error } = await supabase.from('announcements').select('*').order('created_at', { ascending: false });
+      if (error) {
+        Swal.fire('โหลดประกาศไม่สำเร็จ', error.message, 'error');
+        setIsLoading(false);
+        return;
+      }
+      setAnnouncements((data || []) as Announcement[]);
+      setIsLoading(false);
+    };
+    void loadAnnouncements();
+  }, []);
+
+  const resetForm = () => {
+    setEditing(null);
+    setIsCreating(false);
+    setTitle('');
+    setContent('');
+    setAudiences(['student', 'parent', 'teacher']);
   };
 
-  if (view === 'create') {
+  const openCreate = () => {
+    setEditing(null);
+    setTitle('');
+    setContent('');
+    setAudiences(['student', 'parent', 'teacher']);
+    setIsCreating(true);
+  };
+
+  const openEdit = (announcement: Announcement) => {
+    setEditing(announcement);
+    setTitle(announcement.title);
+    setContent(announcement.content);
+    setAudiences(announcement.audience_roles);
+    setIsCreating(true);
+  };
+
+  const saveAnnouncement = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!supabase) {
+      Swal.fire('บันทึกไม่สำเร็จ', 'ยังไม่ได้เชื่อมต่อ Supabase', 'error');
+      return;
+    }
+    const payload = {
+      title: title.trim(),
+      content: content.trim(),
+      audience_roles: audiences,
+      published: audiences.length > 0,
+      published_at: audiences.length > 0 ? editing?.published_at || new Date().toISOString() : null,
+    };
+    const result = editing
+      ? await supabase.from('announcements').update(payload).eq('id', editing.id).select('*').single()
+      : await supabase.from('announcements').insert(payload).select('*').single();
+    if (result.error) {
+      Swal.fire('บันทึกประกาศไม่สำเร็จ', result.error.message, 'error');
+      return;
+    }
+    const saved = result.data as Announcement;
+    setAnnouncements(current => editing
+      ? current.map(item => item.id === saved.id ? saved : item)
+      : [saved, ...current]);
+    resetForm();
+    Swal.fire({ title: 'บันทึกประกาศแล้ว', icon: 'success', timer: 1300, showConfirmButton: false });
+  };
+
+  const deleteAnnouncement = async (announcement: Announcement) => {
+    const result = await Swal.fire({
+      title: `ลบประกาศ “${announcement.title}”?`,
+      text: 'การลบนี้ไม่สามารถยกเลิกได้',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'ลบประกาศ',
+      cancelButtonText: 'ยกเลิก',
+      confirmButtonColor: '#e11d48',
+    });
+    if (!result.isConfirmed || !supabase) return;
+    const { error } = await supabase.from('announcements').delete().eq('id', announcement.id);
+    if (error) {
+      Swal.fire('ลบประกาศไม่สำเร็จ', error.message, 'error');
+      return;
+    }
+    setAnnouncements(current => current.filter(item => item.id !== announcement.id));
+  };
+
+  const viewAnnouncement = (announcement: Announcement) => {
+    Swal.fire({
+      title: announcement.title,
+      text: announcement.content,
+      confirmButtonText: 'ปิด',
+      width: 640,
+    });
+  };
+
+  if (isCreating) {
     return (
-      <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-200">
-        <div className="flex items-center justify-between mb-8 pb-6 border-b border-slate-100">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
+        <div className="mb-8 flex items-center justify-between border-b border-slate-100 pb-6">
           <div>
-            <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-              <Plus className="text-fuchsia-500" /> สร้างประกาศใหม่
+            <h2 className="flex items-center gap-2 text-xl font-bold text-slate-800">
+              {editing ? <Edit className="text-fuchsia-500" /> : <Plus className="text-fuchsia-500" />}
+              {editing ? 'แก้ไขประกาศ' : 'สร้างประกาศใหม่'}
             </h2>
-            <p className="text-slate-500 text-sm mt-1">กำหนดเนื้อหาและกลุ่มเป้าหมายที่ต้องการให้เห็นประกาศ</p>
+            <p className="mt-1 text-sm text-slate-500">กำหนดเนื้อหาและกลุ่มผู้ชมของประกาศ</p>
           </div>
-          <Button variant="ghost" onClick={() => setView('list')} className="text-slate-400 hover:text-slate-600">
-            <X size={20} />
-          </Button>
+          <Button type="button" variant="ghost" onClick={resetForm} aria-label="ปิด"><X size={20} /></Button>
         </div>
 
-        <form onSubmit={handleSave} className="space-y-6 max-w-2xl">
-          <div>
-            <label className="block text-sm font-bold text-slate-700 mb-2">หัวข้อประกาศ</label>
-            <Input required placeholder="เช่น แจ้งหยุดเรียนกรณีพิเศษ, กำหนดการสอบกลางภาค" />
-          </div>
-          
-          <div>
-            <label className="block text-sm font-bold text-slate-700 mb-2">เนื้อหาประกาศ</label>
-            <textarea 
-              required
-              className="w-full h-32 rounded-xl border border-slate-200 p-4 text-sm focus:outline-none focus:ring-2 focus:ring-fuchsia-500 bg-slate-50"
-              placeholder="รายละเอียดข่าวสาร..."
-            ></textarea>
-          </div>
+        <form onSubmit={saveAnnouncement} className="max-w-2xl space-y-6">
+          <label className="block text-sm font-bold text-slate-700">
+            หัวข้อประกาศ
+            <Input required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} placeholder="หัวข้อข่าวสาร" className="mt-2" />
+          </label>
+          <label className="block text-sm font-bold text-slate-700">
+            เนื้อหาประกาศ
+            <textarea required maxLength={10000} value={content} onChange={event => setContent(event.target.value)} className="mt-2 h-36 w-full rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm focus:outline-none focus:ring-2 focus:ring-fuchsia-500" placeholder="รายละเอียดข่าวสาร..." />
+          </label>
 
-          <div>
-            <label className="block text-sm font-bold text-slate-700 mb-3">กลุ่มเป้าหมาย (ผู้ที่สามารถเห็นประกาศนี้)</label>
-            <div className="flex flex-col gap-3 p-4 bg-slate-50 border border-slate-200 rounded-xl">
-              <label className="flex items-center gap-3 cursor-pointer">
-                <input 
-                  type="checkbox" 
-                  checked={targetAudience.student} 
-                  onChange={(e) => setTargetAudience({...targetAudience, student: e.target.checked})}
-                  className="w-5 h-5 rounded text-fuchsia-600 focus:ring-fuchsia-500"
-                />
-                <span className="font-medium text-slate-700">นักเรียน</span>
-              </label>
-              <label className="flex items-center gap-3 cursor-pointer">
-                <input 
-                  type="checkbox" 
-                  checked={targetAudience.parent} 
-                  onChange={(e) => setTargetAudience({...targetAudience, parent: e.target.checked})}
-                  className="w-5 h-5 rounded text-fuchsia-600 focus:ring-fuchsia-500"
-                />
-                <span className="font-medium text-slate-700">ผู้ปกครอง</span>
-              </label>
-              <label className="flex items-center gap-3 cursor-pointer">
-                <input 
-                  type="checkbox" 
-                  checked={targetAudience.teacher} 
-                  onChange={(e) => setTargetAudience({...targetAudience, teacher: e.target.checked})}
-                  className="w-5 h-5 rounded text-fuchsia-600 focus:ring-fuchsia-500"
-                />
-                <span className="font-medium text-slate-700">ครู / บุคลากร</span>
-              </label>
+          <fieldset>
+            <legend className="mb-3 text-sm font-bold text-slate-700">กลุ่มเป้าหมาย</legend>
+            <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              {(Object.keys(audienceLabels) as Audience[]).map(audience => (
+                <label key={audience} className="flex cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={audiences.includes(audience)}
+                    onChange={event => setAudiences(current => event.target.checked
+                      ? [...current, audience]
+                      : current.filter(item => item !== audience))}
+                    className="h-5 w-5 rounded text-fuchsia-600 focus:ring-fuchsia-500"
+                  />
+                  <span className="font-medium text-slate-700">{audienceLabels[audience]}</span>
+                </label>
+              ))}
             </div>
-            <p className="text-xs text-slate-500 mt-2 flex items-center gap-1">
-              <Bell size={12}/> หากไม่เลือกกลุ่มใดเลย ประกาศจะถูกเก็บเป็นแบบร่าง
-            </p>
-          </div>
+            <p className="mt-2 flex items-center gap-1 text-xs text-slate-500"><Bell size={12} />ไม่เลือกผู้ชมจะบันทึกเป็นฉบับร่าง</p>
+          </fieldset>
 
-          <div className="pt-6 flex gap-3">
-            <Button type="submit" className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white shadow-md flex-1 md:flex-none md:w-32">
-              <Save size={18} className="mr-2" /> เผยแพร่
+          <div className="flex gap-3">
+            <Button type="submit" disabled={editing ? !permission.canUpdate : !permission.canCreate} className="bg-fuchsia-600 text-white hover:bg-fuchsia-700">
+              <Save size={18} className="mr-2" />{audiences.length ? 'เผยแพร่' : 'บันทึกฉบับร่าง'}
             </Button>
-            <Button type="button" variant="outline" onClick={() => setView('list')} className="flex-1 md:flex-none md:w-32">
-              ยกเลิก
-            </Button>
+            <Button type="button" variant="outline" onClick={resetForm}>ยกเลิก</Button>
           </div>
         </form>
       </div>
@@ -103,62 +187,46 @@ export function AdminAnnouncementSystem() {
   }
 
   return (
-    <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-200 min-h-[70vh]">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
+    <section className="min-h-[70vh] rounded-3xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
+      <header className="mb-8 flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-            <Megaphone className="text-fuchsia-500" /> ระบบประกาศข่าวสาร
-          </h2>
-          <p className="text-slate-500 text-sm mt-1">กระจายข่าวสาร ประชาสัมพันธ์ไปยังครู นักเรียน และผู้ปกครอง</p>
+          <h2 className="flex items-center gap-2 text-2xl font-bold text-slate-800"><Megaphone className="text-fuchsia-500" />ระบบประกาศข่าวสาร</h2>
+          <p className="mt-1 text-sm text-slate-500">จัดการประกาศที่บันทึกในระบบและกลุ่มผู้ชม</p>
         </div>
-        <Button onClick={() => setView('create')} className="bg-fuchsia-600 hover:bg-fuchsia-700 shadow-md text-white w-full md:w-auto">
-          <Plus size={18} className="mr-2" /> สร้างประกาศใหม่
-        </Button>
-      </div>
+        {permission.canCreate && <Button onClick={openCreate} className="w-full bg-fuchsia-600 text-white hover:bg-fuchsia-700 md:w-auto"><Plus size={18} className="mr-2" />สร้างประกาศใหม่</Button>}
+      </header>
 
-      <div className="space-y-4">
-         <div className="p-5 border border-slate-200 rounded-2xl bg-white hover:border-fuchsia-300 transition-colors shadow-sm">
-            <div className="flex justify-between items-start">
-               <div>
-                  <h4 className="font-bold text-slate-800 text-lg">ประกาศหยุดเรียนกรณีพิเศษ (ฝุ่น PM 2.5)</h4>
-                  <p className="text-sm text-slate-500 mt-2">แจ้งผู้ปกครองและนักเรียนทุกระดับชั้น งดการเรียนการสอนในวันที่...</p>
-               </div>
-               <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full text-xs font-bold border border-emerald-100">เผยแพร่แล้ว</span>
-            </div>
-            <div className="mt-5 pt-4 border-t border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
-               <div className="flex items-center gap-4 text-xs font-medium text-slate-500">
-                 <span className="flex items-center gap-1.5"><Bell size={14} className="text-slate-400" /> กลุ่มเป้าหมาย: <span className="text-fuchsia-600 font-bold bg-fuchsia-50 px-2 py-0.5 rounded-md">นักเรียน</span> <span className="text-fuchsia-600 font-bold bg-fuchsia-50 px-2 py-0.5 rounded-md">ผู้ปกครอง</span></span>
-                 <span>• เมื่อ 2 วันที่แล้ว</span>
-               </div>
-               <div className="flex gap-2">
-                 <Button variant="outline" size="sm" className="h-8 text-slate-500"><Eye size={14} className="mr-1"/> ดู</Button>
-                 <Button variant="outline" size="sm" className="h-8 text-blue-500 border-blue-100 hover:bg-blue-50"><Edit size={14} className="mr-1"/> แก้ไข</Button>
-                 <Button variant="outline" size="sm" className="h-8 text-rose-500 border-rose-100 hover:bg-rose-50"><Trash2 size={14} className="mr-1"/> ลบ</Button>
-               </div>
-            </div>
-         </div>
-
-         <div className="p-5 border border-slate-200 rounded-2xl bg-white hover:border-fuchsia-300 transition-colors shadow-sm">
-            <div className="flex justify-between items-start">
-               <div>
-                  <h4 className="font-bold text-slate-800 text-lg">กำหนดการประชุมผู้ปกครอง ภาคเรียนที่ 1/2568</h4>
-                  <p className="text-sm text-slate-500 mt-2">ขอเชิญผู้ปกครองเข้าร่วมประชุมเพื่อรับฟังนโยบายและแนวทางการจัดการศึกษา...</p>
-               </div>
-               <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full text-xs font-bold border border-emerald-100">เผยแพร่แล้ว</span>
-            </div>
-            <div className="mt-5 pt-4 border-t border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
-               <div className="flex items-center gap-4 text-xs font-medium text-slate-500">
-                 <span className="flex items-center gap-1.5"><Bell size={14} className="text-slate-400" /> กลุ่มเป้าหมาย: <span className="text-fuchsia-600 font-bold bg-fuchsia-50 px-2 py-0.5 rounded-md">ผู้ปกครอง</span> <span className="text-fuchsia-600 font-bold bg-fuchsia-50 px-2 py-0.5 rounded-md">ครู</span></span>
-                 <span>• เมื่อ 5 วันที่แล้ว</span>
-               </div>
-               <div className="flex gap-2">
-                 <Button variant="outline" size="sm" className="h-8 text-slate-500"><Eye size={14} className="mr-1"/> ดู</Button>
-                 <Button variant="outline" size="sm" className="h-8 text-blue-500 border-blue-100 hover:bg-blue-50"><Edit size={14} className="mr-1"/> แก้ไข</Button>
-                 <Button variant="outline" size="sm" className="h-8 text-rose-500 border-rose-100 hover:bg-rose-50"><Trash2 size={14} className="mr-1"/> ลบ</Button>
-               </div>
-            </div>
-         </div>
-      </div>
-    </div>
+      {!isSupabaseConfigured && <p role="alert" className="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-800">ต้องเชื่อมต่อ Supabase ก่อนจึงจะจัดการประกาศได้</p>}
+      {isLoading ? <p className="py-10 text-center text-sm text-slate-500">กำลังโหลดประกาศ...</p> : (
+        <div className="space-y-4">
+          {announcements.map(announcement => (
+            <article key={announcement.id} className="rounded-2xl border border-slate-200 p-5 shadow-sm transition-colors hover:border-fuchsia-200">
+              <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
+                <div className="min-w-0">
+                  <h3 className="text-lg font-bold text-slate-800">{announcement.title}</h3>
+                  <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-sm text-slate-600">{announcement.content}</p>
+                </div>
+                <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${announcement.published ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                  {announcement.published ? 'เผยแพร่แล้ว' : 'ฉบับร่าง'}
+                </span>
+              </div>
+              <div className="mt-5 flex flex-col justify-between gap-4 border-t border-slate-100 pt-4 md:flex-row md:items-center">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <span>กลุ่มเป้าหมาย:</span>
+                  {announcement.audience_roles.map(audience => <span key={audience} className="rounded-md bg-fuchsia-50 px-2 py-0.5 font-bold text-fuchsia-700">{audienceLabels[audience]}</span>)}
+                  <span>· {new Date(announcement.created_at).toLocaleDateString('th-TH')}</span>
+                </div>
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => viewAnnouncement(announcement)}><Eye size={14} className="mr-1" />ดู</Button>
+                  {permission.canUpdate && <Button type="button" variant="outline" size="sm" onClick={() => openEdit(announcement)} className="border-blue-100 text-blue-600 hover:bg-blue-50"><Edit size={14} className="mr-1" />แก้ไข</Button>}
+                  {permission.canDelete && <Button type="button" variant="outline" size="sm" onClick={() => void deleteAnnouncement(announcement)} className="border-rose-100 text-rose-600 hover:bg-rose-50"><Trash2 size={14} className="mr-1" />ลบ</Button>}
+                </div>
+              </div>
+            </article>
+          ))}
+          {announcements.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">ยังไม่มีประกาศ</p>}
+        </div>
+      )}
+    </section>
   );
 }

@@ -174,7 +174,7 @@ export function AdminDashboard() {
             <ActivityItem
               key={user.id}
               title={user.role === 'student' ? `นักเรียน ${user.name}` : user.role === 'teacher' ? `ครู/บุคลากร ${user.name}` : user.role === 'parent' ? `ผู้ปกครอง ${user.name}` : `ผู้ดูแลระบบ ${user.name}`}
-              desc={user.role === 'student' ? `รหัส ${user.studentId || '-'} · ${user.class || 'ยังไม่ระบุห้อง'}` : user.role === 'teacher' ? `${user.position || user.department || 'ยังไม่ระบุตำแหน่ง'} · ${user.phone || '-'}` : user.role === 'parent' ? `เบอร์ติดต่อ ${user.phone || '-'} · ความสัมพันธ์ ${user.relationship || '-'}` : 'บัญชีผู้ดูแลระบบ'}
+              desc={user.role === 'student' ? `รหัส ${user.studentId || '-'} · ${user.class || 'ยังไม่ระบุห้อง'}` : user.role === 'teacher' ? `${user.position || user.department || 'ยังไม่ระบุตำแหน่ง'}` : user.role === 'parent' ? `เบอร์ติดต่อ ${user.phone || '-'} · ความสัมพันธ์ ${user.relationship || '-'}` : 'บัญชีผู้ดูแลระบบ'}
               time="ข้อมูลจากฐานข้อมูล"
               type={user.role === 'student' ? 'academic' : user.role === 'teacher' ? 'system' : 'announcement'}
             />

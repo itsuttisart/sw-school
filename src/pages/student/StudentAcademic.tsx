@@ -5,20 +5,40 @@ import { Button } from '@/components/ui/Button';
 import Swal from 'sweetalert2';
 import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { useAttendanceSnapshot } from '@/lib/attendanceStore';
-import { loadSchedules } from '@/lib/schoolStore';
+import { loadAdminSettings, loadSchedules } from '@/lib/schoolStore';
 
 // ---------------------------------------------------------
 // 1. ตารางเรียน (Student Schedule)
 // ---------------------------------------------------------
 export function StudentSchedule({ user }: { user: User }) {
+  const studentClasses = [user.class, user.religionClass].filter((value): value is string => Boolean(value));
   const [schedules, setSchedules] = useState<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>([]);
-  useEffect(() => { loadSchedules().then(setSchedules).catch(() => undefined); }, []);
-  const days = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'];
-  const times = ['08:30-09:20', '09:20-10:10', '10:10-11:00', '11:00-11:50'];
-  const studentSchedule = days.map(day => ({ day, slots: times.map((time, index) => {
-    const item = schedules.find(entry => entry.day === day && entry.period === index + 1 && entry.className === user.class);
-    return item ? { time, subject: item.subject, teacher: item.teacher, room: item.className } : { time, subject: '', teacher: '', room: '' };
-  }) }));
+  const [days, setDays] = useState(['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์']);
+  const [periods, setPeriods] = useState<Array<{ id: number; time: string }>>([]);
+  const [selectedRoom, setSelectedRoom] = useState(user.class || user.religionClass || '');
+  useEffect(() => {
+    const loadSchedule = async () => {
+      const [entries, settings] = await Promise.all([
+        loadSchedules(),
+        loadAdminSettings<{ workingDays: string[] }>({ workingDays: ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'] }),
+      ]);
+      setSchedules(entries);
+      setDays(Array.isArray(settings.workingDays) && settings.workingDays.length ? settings.workingDays : ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์']);
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase.from('school_periods').select('period_number,starts_at,ends_at').eq('active', true).order('period_number');
+        if (error) throw error;
+        setPeriods((data || []).map(period => ({ id: period.period_number, time: `${period.starts_at.slice(0, 5)}-${period.ends_at.slice(0, 5)}` })));
+      }
+    };
+    void loadSchedule().catch(error => Swal.fire('โหลดตารางเรียนไม่สำเร็จ', error instanceof Error ? error.message : 'เกิดข้อผิดพลาดในการเชื่อมต่อ', 'error'));
+  }, []);
+  const studentSchedule = days.map(day => ({
+    day,
+    slots: periods.map(period => {
+      const item = schedules.find(entry => entry.day === day && entry.period === period.id && entry.className === selectedRoom);
+      return item ? { time: period.time, subject: item.subject, teacher: item.teacher, room: item.className } : { time: period.time, subject: '', teacher: '', room: '' };
+    }),
+  }));
   return (
     <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-200">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
@@ -26,27 +46,30 @@ export function StudentSchedule({ user }: { user: User }) {
           <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
             <BookOpen className="text-blue-500" /> ตารางเรียน
           </h2>
-          <p className="text-slate-500 text-sm mt-1">ภาคเรียนที่ 1/2569 | ชั้น ม.1/1</p>
+          <p className="text-slate-500 text-sm mt-1">ห้องสามัญ {user.class || '-'} · ห้องศาสนา {user.religionClass || '-'}</p>
         </div>
+        {studentClasses.length > 1 && <label className="text-sm font-semibold text-slate-700">แสดงตาราง
+          <select value={selectedRoom} onChange={event => setSelectedRoom(event.target.value)} className="mt-1 block h-10 rounded-lg border border-slate-200 bg-white px-3">
+            <option value={user.class}>{`ห้องสามัญ · ${user.class}`}</option>
+            <option value={user.religionClass}>{`ห้องศาสนา · ${user.religionClass}`}</option>
+          </select>
+        </label>}
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-200 border-collapse">
+        <table className="w-full min-w-[600px] border-collapse">
           <thead>
             <tr>
               <th className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-600 text-center w-24">วัน / เวลา</th>
-              <th className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-600 text-center w-1/4">08:30-09:20</th>
-              <th className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-600 text-center w-1/4">09:20-10:10</th>
-              <th className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-600 text-center w-1/4">10:10-11:00</th>
-              <th className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-600 text-center w-1/4">11:00-11:50</th>
+              {periods.map(period => <th key={period.id} className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-600 text-center">{period.time}</th>)}
             </tr>
           </thead>
           <tbody>
-            {studentSchedule.map((dayData, i) => (
-              <tr key={i}>
+            {studentSchedule.map(dayData => (
+              <tr key={dayData.day}>
                 <td className="p-3 border border-slate-200 bg-slate-50 font-bold text-slate-700 text-center">{dayData.day}</td>
-                {dayData.slots.map((slot, j) => (
-                  <td key={j} className="p-2 border border-slate-200 text-center h-24 align-top">
+                {dayData.slots.map((slot, index) => (
+                  <td key={periods[index]?.id} className="p-2 border border-slate-200 text-center h-24 align-top">
                     {!slot.subject ? (
                       <div className="bg-amber-50 rounded-xl p-3 h-full flex flex-col items-center justify-center text-amber-700">
                         <span className="font-bold text-sm">{slot.subject}</span>

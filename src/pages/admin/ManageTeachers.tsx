@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Search, Plus, Edit, Trash2, Briefcase, Mail, Upload, Filter } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
-import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateManagedProfile } from '@/lib/schoolStore';
+import { createManagedProfile, deleteManagedProfile, loadAdminSettings, saveSchoolUser, updateManagedProfile } from '@/lib/schoolStore';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { csvRowsToObjects } from '@/lib/csv';
 import * as XLSX from 'xlsx';
 
@@ -12,6 +13,8 @@ const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2
 
 export function AdminManageTeachers() {
   const { users, masterData } = useSchoolData();
+  const [teacherRoles, setTeacherRoles] = useState<Array<{ id: string; name: string }>>([]);
+  const [positions, setPositions] = useState<Array<{ id: number; name: string }>>([]);
   const teachers = users.filter(user => user.role === 'teacher').map(user => ({ ...user, teacherId: user.teacherId || user.id, department: user.department || 'ไม่ระบุกลุ่มสาระ', advisoryClass: user.advisoryClass || 'ไม่มี', phone: user.phone || '-', email: user.email || '-' }));
   const classFilters = ['ทั้งหมด', ...Array.from(new Set([...AVAILABLE_CLASSES.filter(className => className !== 'ทั้งหมด'), ...users.filter(user => user.role === 'student').map(user => user.class).filter((value): value is string => Boolean(value))]))];
   const [searchTerm, setSearchTerm] = useState('');
@@ -19,6 +22,24 @@ export function AdminManageTeachers() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<any>(null);
+
+  useEffect(() => {
+    const loadOptions = async () => {
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase.from('custom_roles').select('id,name').eq('category', 'teacher').eq('active', true).order('name');
+        if (error) {
+          Swal.fire('โหลดบทบาทครูไม่สำเร็จ', error.message, 'error');
+        } else {
+          setTeacherRoles(data || []);
+        }
+      }
+      const settings = await loadAdminSettings<{ positions: Array<{ id: number; name: string }> }>({
+        positions: [{ id: 1, name: 'ครูสอนศาสนา' }, { id: 2, name: 'ครูสอนสามัญ' }],
+      });
+      setPositions(settings.positions);
+    };
+    void loadOptions().catch(error => Swal.fire('โหลดข้อมูลครูไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อมต่อระบบได้', 'error'));
+  }, []);
 
   const filteredTeachers = teachers.filter(t => {
     const matchesSearch = t.name.includes(searchTerm) || t.department.includes(searchTerm) || t.teacherId.includes(searchTerm);
@@ -49,10 +70,12 @@ export function AdminManageTeachers() {
     const newEmail = (form.elements.namedItem('t-email') as HTMLInputElement).value || '-';
     // Mapped fields for simple table display based on the UI
     // department is not in the form explicitly, we can use "บทบาท" or just keep default
-    const newRole = (form.elements.namedItem('t-role') as HTMLSelectElement).value;
-    const position = (form.elements.namedItem('t-position') as HTMLSelectElement)?.value || newRole;
+    const customRoleId = (form.elements.namedItem('t-role') as HTMLSelectElement).value;
+    const roleName = teacherRoles.find(role => role.id === customRoleId)?.name || '';
+    const position = (form.elements.namedItem('t-position') as HTMLSelectElement)?.value || '';
     const status = (form.elements.namedItem('t-status') as HTMLSelectElement).value;
     const extra = {
+      customRoleId,
       prefix,
       nameEn: (form.elements.namedItem('t-firstname_en') as HTMLInputElement)?.value.trim(),
       lastNameEn: (form.elements.namedItem('t-lastname_en') as HTMLInputElement)?.value.trim(),
@@ -68,14 +91,18 @@ export function AdminManageTeachers() {
       postalCode: (form.elements.namedItem('t-zipcode') as HTMLInputElement)?.value.trim(),
       cardId: (form.elements.namedItem('t-cardid') as HTMLInputElement)?.value.trim(),
       referenceId: newId,
-      showMobilePhone: (form.elements.namedItem('t-show-phone') as HTMLInputElement)?.checked,
-      showEmail: (form.elements.namedItem('t-show-email') as HTMLInputElement)?.checked,
+      showMobilePhone: false,
+      showEmail: false,
     };
+    if (!customRoleId || !roleName || !position) {
+      Swal.fire('ข้อมูลไม่ครบ', 'กรุณาเลือกบทบาทและตำแหน่งที่ผู้ดูแลระบบกำหนดไว้', 'warning');
+      return;
+    }
 
     if (editingTeacher) {
       try {
-        await updateManagedProfile({ ...editingTeacher, ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position, status }, newPhone);
-        saveSchoolUser({ ...editingTeacher, ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position, status });
+        await updateManagedProfile({ ...editingTeacher, ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: roleName, position, status }, newPhone);
+        saveSchoolUser({ ...editingTeacher, ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: roleName, position, status });
         Swal.fire('สำเร็จ', 'แก้ไขข้อมูลครูเรียบร้อยแล้ว', 'success');
       } catch (error) {
         Swal.fire('แก้ไขข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
@@ -98,9 +125,9 @@ export function AdminManageTeachers() {
       });
       if (!passwordResult.isConfirmed || String(passwordResult.value || '').length < 6) return;
       try {
-        const id = await createManagedProfile({ role: 'teacher', ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position, advisoryClass: 'ไม่มี', status }, newPhone, String(passwordResult.value));
+        const id = await createManagedProfile({ role: 'teacher', ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: roleName, position, advisoryClass: 'ไม่มี', status }, newPhone, String(passwordResult.value));
         if (!id) throw new Error('ไม่สามารถรับ ID บัญชีใหม่ได้');
-        saveSchoolUser({ id, role: 'teacher', ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: newRole, position, advisoryClass: 'ไม่มี', status });
+        saveSchoolUser({ id, role: 'teacher', ...extra, name: newName, phone: newPhone, teacherId: newId, email: newEmail, department: roleName, position, advisoryClass: 'ไม่มี', status });
         Swal.fire('สำเร็จ', 'เพิ่มข้อมูลครูและบัญชีเข้าสู่ระบบเรียบร้อยแล้ว', 'success');
       } catch (error) {
         Swal.fire('สร้างบัญชีไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
@@ -213,13 +240,20 @@ export function AdminManageTeachers() {
         const lastName = get(row, 'นามสกุล');
         const phone = get(row, 'เบอร์โทรศัพท์มือถือ');
         const position = get(row, 'ตำแหน่ง');
+        const roleName = get(row, 'บทบาท');
         const name = `${prefix ? `${prefix} ` : ''}${firstName} ${lastName}`.trim();
         if (!phone || !firstName || !lastName) { incompleteData += 1; continue; }
+        const role = teacherRoles.find(item => item.name.trim().toLowerCase() === roleName.trim().toLowerCase());
+        if (!role || !positions.some(item => item.name === position)) {
+          failedToCreate += 1;
+          if (!firstCreateError) firstCreateError = `ไม่พบบทบาท "${roleName}" หรือตำแหน่ง "${position}" ที่กำหนดไว้ในระบบ`;
+          continue;
+        }
         try {
           const teacherId = get(row, 'รหัสอ้างอิง');
           const user: Parameters<typeof createManagedProfile>[0] & Record<string, unknown> = {
-            role: 'teacher', name, phone, teacherId, email: get(row, 'E-Mail') || undefined,
-            department: position, position,
+            role: 'teacher', customRoleId: role.id, name, phone, teacherId, email: get(row, 'E-Mail') || undefined,
+            department: role.name, position, showMobilePhone: false, showEmail: false,
             prefix, nameEn: get(row, 'ชื่อ(EN)'), lastNameEn: get(row, 'นามสกุลชื่อ(EN)'),
             nationalId: get(row, 'เลขบัตรประชาชน'), birthDate: get(row, 'วัน/เดือน/ปี เกิด'),
             houseNo: get(row, 'ที่อยู่บ้านเลขที่'), moo: get(row, 'หมู่ที่'), soi: get(row, 'ซอย'), street: get(row, 'ถนน'),
@@ -326,7 +360,7 @@ export function AdminManageTeachers() {
               <th className="px-6 py-4 font-bold">ชื่อ-นามสกุล</th>
               <th className="px-6 py-4 font-bold">กลุ่มสาระฯ</th>
               <th className="px-6 py-4 font-bold">ครูที่ปรึกษาชั้น</th>
-              <th className="px-6 py-4 font-bold">ข้อมูลติดต่อ</th>
+              <th className="hidden px-6 py-4 font-bold md:table-cell">ข้อมูลติดต่อ</th>
               <th className="px-6 py-4 font-bold text-right">จัดการ</th>
             </tr>
           </thead>
@@ -347,7 +381,7 @@ export function AdminManageTeachers() {
                     <span className="text-slate-400 text-xs">-</span>
                   )}
                 </td>
-                <td className="px-6 py-4 text-slate-500">
+                <td className="hidden px-6 py-4 text-slate-500 md:table-cell">
                   <div className="flex flex-col gap-1">
                     <span className="flex items-center gap-1"><Mail size={12} /> {t.email}</span>
                     <span className="text-xs">{t.phone}</span>
@@ -388,7 +422,10 @@ export function AdminManageTeachers() {
                 <div className="md:col-span-5 space-y-4">
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">ตำแหน่ง</label>
-                    <Input name="t-position" defaultValue={editingTeacher?.position || editingTeacher?.department || ''} placeholder="เช่น ครูประจำการ" className="col-span-2" />
+                    <select name="t-position" defaultValue={editingTeacher?.position || ''} className="col-span-2 rounded-md border border-slate-200 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white" required>
+                      <option value="">กรุณาเลือกตำแหน่ง</option>
+                      {positions.map(position => <option key={position.id} value={position.name}>{position.name}</option>)}
+                    </select>
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">คำนำหน้า</label>
@@ -433,12 +470,6 @@ export function AdminManageTeachers() {
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">เบอร์โทรศัพท์มือถือ</label>
                     <Input name="t-phone" defaultValue={editingTeacher?.phone} required className="col-span-2 border-pink-500 focus:ring-pink-500" />
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 items-center">
-                    <label className="text-sm font-medium text-slate-700 text-right pr-2 text-[11px] leading-tight">แสดงเบอร์มือถือบนระบบมือถือ</label>
-                    <div className="col-span-2 flex items-center h-full">
-                      <input name="t-show-phone" type="checkbox" defaultChecked={editingTeacher?.showMobilePhone ?? true} className="w-5 h-5 rounded border-slate-300 text-pink-600 focus:ring-pink-500" />
-                    </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">รหัสผ่าน</label>
@@ -493,12 +524,6 @@ export function AdminManageTeachers() {
                     <Input name="t-email" defaultValue={editingTeacher?.email} type="email" className="col-span-2" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
-                    <label className="text-sm font-medium text-slate-700 text-right pr-2 text-[11px] leading-tight">แสดงอีเมล์บนระบบมือถือ</label>
-                    <div className="col-span-2 flex items-center h-full">
-                      <input name="t-show-email" type="checkbox" defaultChecked={editingTeacher?.showEmail ?? true} className="w-5 h-5 rounded border-slate-300 text-pink-600 focus:ring-pink-500" />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">สถานะครู</label>
                     <select name="t-status" defaultValue={editingTeacher?.status || 'ปฏิบัติงานปกติ'} className="col-span-2 rounded-md border border-pink-500 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white" required>
                       {masterData.staffStatuses.filter(item => item.active).map(item => <option key={item.id} value={item.name}>{item.name}</option>)}
@@ -506,11 +531,9 @@ export function AdminManageTeachers() {
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">บทบาท</label>
-                    <select name="t-role" defaultValue={editingTeacher?.department} className="col-span-2 rounded-md border border-pink-500 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white" required>
-                      <option value="">กรุณาเลือก</option>
-                      <option value="กลุ่มสาระฯ วิทยาศาสตร์">กลุ่มสาระฯ วิทยาศาสตร์</option>
-                      <option value="กลุ่มสาระฯ คณิตศาสตร์">กลุ่มสาระฯ คณิตศาสตร์</option>
-                      <option value="กลุ่มสาระฯ ภาษาต่างประเทศ">กลุ่มสาระฯ ภาษาต่างประเทศ</option>
+                    <select name="t-role" defaultValue={editingTeacher?.customRoleId || ''} className="col-span-2 rounded-md border border-pink-500 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white" required>
+                      <option value="">{teacherRoles.length ? 'กรุณาเลือกบทบาท' : 'กรุณาเพิ่มบทบาทครูก่อน'}</option>
+                      {teacherRoles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
                     </select>
                   </div>
                 </div>

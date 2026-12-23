@@ -59,6 +59,7 @@ Deno.serve(async (req) => {
       const profile = {
         id: userId,
         role: body.role,
+        custom_role_id: body.customRoleId || null,
         name: String(body.name || ''),
         username: body.role === 'admin' ? identifier : null,
         phone: body.phone || null,
@@ -68,6 +69,7 @@ Deno.serve(async (req) => {
         student_number: body.studentNumber || null,
         student_type: body.studentType || null,
         class_name: body.className || null,
+        religion_class_name: body.religionClassName || null,
         prefix: body.prefix || null,
         first_name: body.firstName || null,
         last_name: body.lastName || null,
@@ -143,6 +145,7 @@ Deno.serve(async (req) => {
     const profile = {
       id: created.user!.id,
       role,
+      custom_role_id: body.customRoleId || null,
       name: String(body.name || ''),
       username: role === 'admin' ? identifier : null,
       phone: body.phone || null,
@@ -152,6 +155,7 @@ Deno.serve(async (req) => {
       student_number: body.studentNumber || null,
       student_type: body.studentType || null,
       class_name: body.className || null,
+      religion_class_name: body.religionClassName || null,
       first_name: body.firstName || null,
       last_name: body.lastName || null,
       nickname: body.nickname || null,

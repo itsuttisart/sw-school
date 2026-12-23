@@ -15,6 +15,7 @@ import { AdminManageAcademicYears } from './admin/ManageAcademicYears';
 import { AdminManagePeriods } from './admin/ManagePeriods';
 import { AdminManageClasses } from './admin/ManageClasses';
 import { AdminRoleManagement } from './admin/RoleManagement';
+import { useSchoolData } from '@/lib/useSchoolData';
 import { Building2, Database, School, ShieldCheck, Settings } from 'lucide-react';
 
 
@@ -27,26 +28,50 @@ export function AdminSettings() {
   const [periods, setPeriods] = useState([{ id: 1, name: 'คาบที่ 1', start: '08:30', end: '09:20' }, { id: 2, name: 'คาบที่ 2', start: '09:20', end: '10:10' }]);
   const [positions, setPositions] = useState([{ id: 1, name: 'ครูสอนศาสนา' }, { id: 2, name: 'ครูสอนสามัญ' }]);
   const [classrooms, setClassrooms] = useState([{ id: 1, level: 'ม.1', room: '1/1' }, { id: 2, level: 'ม.1', room: '1/2' }]);
+  const [workingDays, setWorkingDays] = useState(['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์']);
+  const [leaveApprovers, setLeaveApprovers] = useState({ leaveEndorserId: '', leaveApproverId: '' });
+  const { users } = useSchoolData();
+  const staffAccounts = users.filter(user => user.role === 'teacher' || user.role === 'admin');
+
+  const persistAdminSettings = async (overrides: Record<string, unknown> = {}) => {
+    const saved = await saveAdminSettings({
+      studentTimes, staffGroups, periods, positions, classrooms, workingDays, ...leaveApprovers, ...overrides,
+    });
+    if (!saved) throw new Error('ยังไม่ได้เชื่อมต่อ Supabase จึงบันทึกการตั้งค่าไม่ได้');
+  };
 
   useEffect(() => {
-    loadAdminSettings<{ studentTimes: typeof studentTimes; staffGroups: typeof staffGroups; periods: typeof periods; positions: typeof positions; classrooms: typeof classrooms }>({
+    loadAdminSettings<{
+      studentTimes: typeof studentTimes;
+      staffGroups: typeof staffGroups;
+      periods: typeof periods;
+      positions: typeof positions;
+      classrooms: typeof classrooms;
+      workingDays: string[];
+      leaveEndorserId: string;
+      leaveApproverId: string;
+    }>({
       studentTimes,
       staffGroups,
       periods,
       positions,
-      classrooms
+      classrooms,
+      workingDays,
+      ...leaveApprovers
     }).then((saved) => {
       setStudentTimes(saved.studentTimes);
       setStaffGroups(saved.staffGroups);
       setPeriods(saved.periods);
       setPositions(saved.positions);
       setClassrooms(saved.classrooms);
+      setWorkingDays(saved.workingDays);
+      setLeaveApprovers({ leaveEndorserId: saved.leaveEndorserId, leaveApproverId: saved.leaveApproverId });
     }).catch(() => undefined);
   }, []);
 
   const saveSuccess = async () => {
     try {
-      await saveAdminSettings({ studentTimes, staffGroups, periods, positions, classrooms });
+      await persistAdminSettings();
       Swal.fire({ icon: 'success', title: 'บันทึกสำเร็จ', timer: 1500, showConfirmButton: false });
     } catch (error) {
       Swal.fire('บันทึกไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
@@ -88,9 +113,13 @@ export function AdminSettings() {
         const end = String((document.getElementById('group-out') as HTMLInputElement)?.value || '');
         if (!name) return;
         const nextStaffGroups = [...staffGroups, { id: Date.now(), name, in: start, out: end }];
-        setStaffGroups(nextStaffGroups);
-        await saveAdminSettings({ studentTimes, staffGroups: nextStaffGroups, periods, positions, classrooms });
-        Swal.fire({ icon: 'success', title: 'เพิ่มกลุ่มสำเร็จ', timer: 1500, showConfirmButton: false });
+        try {
+          await persistAdminSettings({ staffGroups: nextStaffGroups });
+          setStaffGroups(nextStaffGroups);
+          Swal.fire({ icon: 'success', title: 'เพิ่มกลุ่มสำเร็จ', timer: 1500, showConfirmButton: false });
+        } catch (error) {
+          Swal.fire('เพิ่มกลุ่มไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+        }
       }
     });
   };
@@ -125,9 +154,13 @@ export function AdminSettings() {
         const end = String((document.getElementById('period-end') as HTMLInputElement)?.value || '');
         if (!name) return;
         const nextPeriods = [...periods, { id: Date.now(), name, start, end }];
-        setPeriods(nextPeriods);
-        await saveAdminSettings({ studentTimes, staffGroups, periods: nextPeriods, positions, classrooms });
-        Swal.fire({ icon: 'success', title: 'เพิ่มคาบเรียนสำเร็จ', timer: 1500, showConfirmButton: false });
+        try {
+          await persistAdminSettings({ periods: nextPeriods });
+          setPeriods(nextPeriods);
+          Swal.fire({ icon: 'success', title: 'เพิ่มคาบเรียนสำเร็จ', timer: 1500, showConfirmButton: false });
+        } catch (error) {
+          Swal.fire('เพิ่มคาบเรียนไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+        }
       }
     });
   };
@@ -150,9 +183,13 @@ export function AdminSettings() {
         const name = String(result.value || '').trim();
         if (!name) return;
         const nextPositions = [...positions, { id: Date.now(), name }];
-        setPositions(nextPositions);
-        await saveAdminSettings({ studentTimes, staffGroups, periods, positions: nextPositions, classrooms });
-        Swal.fire({ icon: 'success', title: 'เพิ่มตำแหน่งสำเร็จ', timer: 1500, showConfirmButton: false });
+        try {
+          await persistAdminSettings({ positions: nextPositions });
+          setPositions(nextPositions);
+          Swal.fire({ icon: 'success', title: 'เพิ่มตำแหน่งสำเร็จ', timer: 1500, showConfirmButton: false });
+        } catch (error) {
+          Swal.fire('เพิ่มตำแหน่งไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+        }
       }
     });
   };
@@ -189,11 +226,73 @@ export function AdminSettings() {
         const room = String((document.getElementById('class-room') as HTMLInputElement)?.value || '').trim();
         if (!level || !room) return;
         const nextClassrooms = [...classrooms, { id: Date.now(), level, room }];
-        setClassrooms(nextClassrooms);
-        await saveAdminSettings({ studentTimes, staffGroups, periods, positions, classrooms: nextClassrooms });
-        Swal.fire({ icon: 'success', title: 'เพิ่มห้องเรียนสำเร็จ', timer: 1500, showConfirmButton: false });
+        try {
+          await persistAdminSettings({ classrooms: nextClassrooms });
+          setClassrooms(nextClassrooms);
+          Swal.fire({ icon: 'success', title: 'เพิ่มห้องเรียนสำเร็จ', timer: 1500, showConfirmButton: false });
+        } catch (error) {
+          Swal.fire('เพิ่มห้องเรียนไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+        }
       }
     });
+  };
+
+  const editPosition = async (position: { id: number; name: string }) => {
+    const result = await Swal.fire({
+      title: 'แก้ไขตำแหน่งบุคลากร',
+      input: 'text',
+      inputValue: position.name,
+      showCancelButton: true,
+      confirmButtonText: 'บันทึก',
+      cancelButtonText: 'ยกเลิก',
+      inputValidator: value => value.trim() ? null : 'กรุณากรอกชื่อตำแหน่ง'
+    });
+    if (!result.isConfirmed) return;
+    const nextPositions = positions.map(item => item.id === position.id ? { ...item, name: result.value.trim() } : item);
+    try {
+      await persistAdminSettings({ positions: nextPositions });
+      setPositions(nextPositions);
+    } catch (error) {
+      Swal.fire('บันทึกตำแหน่งไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+    }
+  };
+
+  const deletePosition = async (position: { id: number; name: string }) => {
+    const result = await Swal.fire({ title: `ลบตำแหน่ง “${position.name}”?`, icon: 'warning', showCancelButton: true, confirmButtonText: 'ลบ', cancelButtonText: 'ยกเลิก' });
+    if (!result.isConfirmed) return;
+    const nextPositions = positions.filter(item => item.id !== position.id);
+    try {
+      await persistAdminSettings({ positions: nextPositions });
+      setPositions(nextPositions);
+    } catch (error) {
+      Swal.fire('ลบตำแหน่งไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+    }
+  };
+
+  const saveLeaveApprovers = async () => {
+    if (leaveApprovers.leaveEndorserId && leaveApprovers.leaveEndorserId === leaveApprovers.leaveApproverId) {
+      Swal.fire('เลือกบัญชีไม่ถูกต้อง', 'ผู้เห็นชอบและผู้อนุมัติต้องเป็นคนละบัญชี', 'warning');
+      return;
+    }
+    try {
+      await persistAdminSettings(leaveApprovers);
+      Swal.fire({ icon: 'success', title: 'บันทึกผู้พิจารณาคำขอลาแล้ว', timer: 1500, showConfirmButton: false });
+    } catch (error) {
+      Swal.fire('บันทึกไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+    }
+  };
+
+  const saveWorkingDays = async () => {
+    if (!workingDays.length) {
+      Swal.fire('ตั้งค่าวันเรียนไม่ครบ', 'ต้องเลือกวันเรียนอย่างน้อย 1 วัน', 'warning');
+      return;
+    }
+    try {
+      await persistAdminSettings({ workingDays });
+      Swal.fire({ icon: 'success', title: 'บันทึกวันเรียนแล้ว', timer: 1500, showConfirmButton: false });
+    } catch (error) {
+      Swal.fire('บันทึกวันเรียนไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
+    }
   };
 
   const handleManageTeacherSchedule = () => {
@@ -235,6 +334,8 @@ export function AdminSettings() {
             {renderTabButton('periods', <Clock size={18} />, 'จัดการคาบเรียน')}
             {renderTabButton('classrooms', <School size={18} />, 'จัดการห้องเรียน')}
             {renderTabButton('roles', <ShieldCheck size={18} />, 'จัดการสิทธิ์/บทบาท')}
+            {renderTabButton('leave_approvers', <Users size={18} />, 'ผู้พิจารณาการลา')}
+            {renderTabButton('working_days', <Calendar size={18} />, 'วันเรียน')}
             
             <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-3 mb-2 mt-4">การตั้งค่าอื่นๆ</div>
             {renderTabButton('student_time', <Clock size={18} />, 'เวลามาโรงเรียน')}
@@ -249,7 +350,7 @@ export function AdminSettings() {
       
 
       <div className="md:col-span-9">
-        {['student_time', 'staff_groups', 'checkin_sys', 'positions', 'teacher_schedule', 'auto_schedule'].includes(activeTab) ? (
+        {['student_time', 'staff_groups', 'checkin_sys', 'positions', 'teacher_schedule', 'auto_schedule', 'leave_approvers', 'working_days'].includes(activeTab) ? (
           <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-200">
         
         {/* Tab: Student Time */}
@@ -353,12 +454,50 @@ export function AdminSettings() {
                 <div key={pos.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex justify-between items-center">
                   <span className="font-bold text-slate-700">{pos.name}</span>
                   <div>
-                    <Button variant="ghost" size="icon" className="text-slate-400 hover:text-blue-600 h-8 w-8"><Edit2 size={14}/></Button>
-                    <Button variant="ghost" size="icon" className="text-slate-400 hover:text-rose-600 h-8 w-8"><Trash2 size={14}/></Button>
+                    <Button variant="ghost" size="icon" aria-label={`แก้ไข ${pos.name}`} onClick={() => void editPosition(pos)} className="text-slate-400 hover:text-blue-600 h-8 w-8"><Edit2 size={14}/></Button>
+                    <Button variant="ghost" size="icon" aria-label={`ลบ ${pos.name}`} onClick={() => void deletePosition(pos)} className="text-slate-400 hover:text-rose-600 h-8 w-8"><Trash2 size={14}/></Button>
                   </div>
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {activeTab === 'leave_approvers' && (
+          <div className="animate-in fade-in duration-300 space-y-5">
+            <div>
+              <h2 className="text-xl font-bold text-slate-800">กำหนดผู้พิจารณาการลาครู</h2>
+              <p className="mt-1 text-sm text-slate-500">หัวหน้าฝ่ายบุคลากรเห็นชอบก่อน แล้วผู้อำนวยการจึงอนุมัติขั้นสุดท้าย</p>
+            </div>
+            <label className="block text-sm font-semibold text-slate-700">ผู้เห็นชอบ (หัวหน้าฝ่ายบุคลากร)
+              <select value={leaveApprovers.leaveEndorserId} onChange={event => setLeaveApprovers(current => ({ ...current, leaveEndorserId: event.target.value }))} className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3">
+                <option value="">เลือกบัญชีผู้เห็นชอบ</option>{staffAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.position || account.role}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm font-semibold text-slate-700">ผู้อนุมัติ (ผู้อำนวยการ)
+              <select value={leaveApprovers.leaveApproverId} onChange={event => setLeaveApprovers(current => ({ ...current, leaveApproverId: event.target.value }))} className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3">
+                <option value="">เลือกบัญชีผู้อนุมัติ</option>{staffAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.position || account.role}</option>)}
+              </select>
+            </label>
+            <Button type="button" onClick={() => void saveLeaveApprovers()}><Save size={16} className="mr-2" />บันทึกผู้พิจารณา</Button>
+          </div>
+        )}
+
+        {activeTab === 'working_days' && (
+          <div className="animate-in fade-in duration-300 space-y-5">
+            <div>
+              <h2 className="text-xl font-bold text-slate-800">กำหนดวันเรียน</h2>
+              <p className="mt-1 text-sm text-slate-500">วันที่เลือกจะแสดงในตารางเรียนและตารางสอน</p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              {['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'].map(day => (
+                <label key={day} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold">
+                  <input type="checkbox" checked={workingDays.includes(day)} onChange={event => setWorkingDays(current => event.target.checked ? [...current, day] : current.filter(item => item !== day))} />
+                  {day}
+                </label>
+              ))}
+            </div>
+            <Button type="button" onClick={() => void saveWorkingDays()}><Save size={16} className="mr-2" />บันทึกวันเรียน</Button>
           </div>
         )}
 

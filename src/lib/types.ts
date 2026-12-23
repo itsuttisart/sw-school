@@ -4,6 +4,7 @@ export interface User {
   id: string;
   name: string;
   role: Role;
+  customRoleId?: string;
   avatar?: string;
   password?: string;
   username?: string; // admin
@@ -50,6 +51,7 @@ export interface User {
   addressDetails?: string;
   // Specific fields
   class?: string; // student
+  religionClass?: string;
   childrenIds?: string[]; // parent
 }
 

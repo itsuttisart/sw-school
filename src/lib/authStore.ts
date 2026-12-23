@@ -56,7 +56,7 @@ export function saveUserProfile(user: User) {
 }
 
 export function rememberUser(user: User) {
-  localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: user.id }));
+  localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: user.id, user: safeUser(user) }));
 }
 
 export function clearRememberedUser() {
@@ -68,8 +68,16 @@ export function getStartupAuth(): StartupAuth {
     const session = localStorage.getItem(SESSION_KEY);
     if (!session) return { authenticatedUser: null, lockedUser: null };
 
-    const { userId } = JSON.parse(session) as { userId?: string };
-    const user = getSchoolData().users.find(candidate => candidate.id === userId);
+    const remembered = JSON.parse(session) as { userId?: string; user?: Partial<User> };
+    const userId = remembered.userId;
+    const cachedUser = remembered.user;
+    const validCachedUser = cachedUser
+      && cachedUser.id === userId
+      && typeof cachedUser.name === 'string'
+      && ['admin', 'teacher', 'student', 'parent'].includes(cachedUser.role || '')
+      ? cachedUser as User
+      : undefined;
+    const user = getSchoolData().users.find(candidate => candidate.id === userId) || validCachedUser;
     if (!user || !getSavedPin(user.id)) {
       clearRememberedUser();
       return { authenticatedUser: null, lockedUser: null };

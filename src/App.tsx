@@ -155,65 +155,6 @@ export default function App() {
       // Attendance remains available from the local cache if Supabase is unreachable.
     });
 
-    supabase.auth.getSession().then(async ({ data }) => {
-      const sessionUser = data.session?.user;
-      if (!sessionUser) return;
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', sessionUser.id)
-        .single();
-      if (!profile) return;
-      setUser({
-        id: profile.id,
-        name: profile.name || profile.username || '',
-        role: profile.role,
-        username: profile.username || undefined,
-        phone: profile.phone || undefined,
-        email: profile.email || undefined,
-        studentId: profile.student_id || undefined,
-        firstName: profile.first_name || undefined,
-        lastName: profile.last_name || undefined,
-        nickname: profile.nickname || undefined,
-        educationLevel: profile.education_level || undefined,
-        classFullName: profile.class_full_name || undefined,
-        nationality: profile.nationality || undefined,
-        ethnicity: profile.ethnicity || undefined,
-        religion: profile.religion || undefined,
-        bloodType: profile.blood_type || undefined,
-        provinceCode: profile.province_code || undefined,
-        teacherId: profile.teacher_id || undefined,
-        department: profile.department || undefined,
-        position: profile.position || undefined,
-        prefix: profile.prefix || undefined,
-        nameEn: profile.name_en || undefined,
-        lastNameEn: profile.last_name_en || undefined,
-        nationalId: profile.national_id || undefined,
-        birthDate: profile.birth_date || undefined,
-        houseNo: profile.house_no || undefined,
-        moo: profile.moo || undefined,
-        soi: profile.soi || undefined,
-        street: profile.street || undefined,
-        postalCode: profile.postal_code || undefined,
-        cardId: profile.card_id || undefined,
-        referenceId: profile.reference_id || undefined,
-        showMobilePhone: profile.show_mobile_phone ?? true,
-        showEmail: profile.show_email ?? true,
-        advisoryClass: profile.advisory_class || undefined,
-        relationship: profile.relationship || undefined,
-        status: profile.status || undefined,
-        studentType: profile.student_type || undefined,
-        studentNumber: profile.student_number || undefined,
-        class: profile.class_name || undefined,
-        province: profile.province || undefined,
-        district: profile.district || undefined,
-        subdistrict: profile.subdistrict || undefined,
-        address: profile.address || undefined,
-        addressDetails: profile.address_details || undefined,
-        avatar: profile.avatar_url || undefined
-      });
-    });
-
     const channels = [
       supabase.channel('school-profiles-live').on(
         'postgres_changes',
@@ -344,7 +285,7 @@ export default function App() {
       if (currentMenu === 'เช็คชื่อ' || currentMenu === 'เช็คชื่อรายวิชา') return <TeacherSubjectAttendance user={activeUser} />;
       if (currentMenu === 'เช็คชื่อละหมาด') return <TeacherPrayerAttendance user={activeUser} />;
       if (currentMenu === 'แชทกับผู้ปกครอง') return <TeacherChat user={activeUser} />;
-      if (currentMenu === 'ยื่นลา') return <LeaveRequests user={activeUser} />;
+      if (currentMenu === 'ยื่นลา' || currentMenu === 'คำขอลา') return <LeaveRequests user={activeUser} />;
       
       // Student routes
       if (currentMenu === 'ผลการเรียน' || currentMenu === 'คะแนน') return <StudentGrades user={activeUser} />;
@@ -379,7 +320,7 @@ export default function App() {
       if (currentMenu === 'เช็คชื่อ' || currentMenu === 'เช็คชื่อรายวิชา') return <TeacherSubjectAttendance user={user} />;
       if (currentMenu === 'เช็คชื่อละหมาด') return <TeacherPrayerAttendance user={user} />;
       if (currentMenu === 'แชทกับผู้ปกครอง') return <TeacherChat user={user} />;
-      if (currentMenu === 'ยื่นลา') return <LeaveRequests user={user} />;
+      if (currentMenu === 'ยื่นลา' || currentMenu === 'คำขอลา') return <LeaveRequests user={user} />;
       if (currentMenu === 'ตั้งค่าบัญชี') return <UserSettings user={user} onUpdate={handleUserUpdate} />;
       return <TeacherDashboard user={user} />;
     }

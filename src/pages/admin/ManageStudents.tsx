@@ -46,7 +46,10 @@ function parseStudentBirthDate(value: string) {
 export function AdminManageStudents() {
   const [view, setView] = useState<'list' | 'form' | 'report'>('list');
   const { users, masterData } = useSchoolData();
-  const availableClasses = Array.from(new Set([...AVAILABLE_CLASSES.filter(className => className !== 'ทั้งหมด'), ...users.filter(user => user.role === 'student').map(user => user.class).filter((value): value is string => Boolean(value))]));
+  const availableClasses = Array.from(new Set([
+    ...AVAILABLE_CLASSES.filter(className => className !== 'ทั้งหมด'),
+    ...users.filter(user => user.role === 'student').flatMap(user => [user.class, user.religionClass]).filter((value): value is string => Boolean(value))
+  ]));
   const classFilters = ['ทั้งหมด', ...availableClasses];
   const students = users.filter(user => user.role === 'student' && user.studentId).map(user => ({
     ...user,
@@ -61,7 +64,7 @@ export function AdminManageStudents() {
 
   const filteredStudents = students.filter(s => {
     const matchSearch = s.name.includes(searchTerm) || s.studentId.includes(searchTerm);
-    const matchClass = filterClass === 'ทั้งหมด' || s.class === filterClass;
+    const matchClass = filterClass === 'ทั้งหมด' || s.class === filterClass || s.religionClass === filterClass;
     return matchSearch && matchClass;
   });
 
@@ -106,6 +109,7 @@ export function AdminManageStudents() {
       educationLevel: value('educationLevel') || undefined,
       classFullName: value('classFullName') || undefined,
       class: value('className') || undefined,
+      religionClass: value('religionClass') || undefined,
       studentNumber: value('studentNumber') || undefined,
       phone: value('phone') || undefined,
       email: value('email') || undefined,
@@ -252,6 +256,7 @@ export function AdminManageStudents() {
         const educationLevel = getStudentImportValue(row, 'ระดับการศึกษา', 'education_level');
         const classFullName = getStudentImportValue(row, 'ชื่อห้องเรียน(ชื่อเต็ม)', 'class_full_name');
         const className = getStudentImportValue(row, 'ชื่อห้องเรียน(ชื่อย่อ)', 'class', 'class_name');
+        const religionClass = getStudentImportValue(row, 'ชื่อห้องเรียนศาสนา', 'religion_class', 'religion_class_name');
         const status = getStudentImportValue(row, 'สถานะ', 'status');
         if (!studentId || !prefix || !firstName || !lastName || !educationLevel || !classFullName || !className || !status) {
           incompleteData += 1;
@@ -288,6 +293,7 @@ export function AdminManageStudents() {
             educationLevel,
             classFullName,
             class: className,
+            religionClass: religionClass || undefined,
             studentNumber: getStudentImportValue(row, 'เลขที่', 'student_number') || undefined,
             phone: phone || undefined,
             email: email || undefined,
@@ -616,6 +622,11 @@ export function AdminManageStudents() {
                     <Input name="studentNumber" defaultValue={editingStudent?.studentNumber || ''} className="bg-slate-50" />
                   </div>
                 </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">ห้องเรียนศาสนา</label>
+                  <Input name="religionClass" list="religion-class-options" defaultValue={editingStudent?.religionClass || ''} className="bg-white" />
+                  <datalist id="religion-class-options">{availableClasses.map(className => <option key={className} value={className} />)}</datalist>
+                </div>
               </div>
 
               <div className="mb-2">
@@ -781,7 +792,7 @@ export function AdminManageStudents() {
             <tr>
               <th className="px-6 py-4 font-bold">รหัสนักเรียน</th>
               <th className="px-6 py-4 font-bold">ชื่อ-นามสกุล</th>
-              <th className="px-6 py-4 font-bold">ชั้นเรียน</th>
+              <th className="px-6 py-4 font-bold">ห้องเรียน</th>
               <th className="px-6 py-4 font-bold">เบอร์โทรศัพท์</th>
               <th className="px-6 py-4 font-bold">ผู้ปกครอง</th>
               <th className="px-6 py-4 font-bold text-right">จัดการ</th>
@@ -793,7 +804,10 @@ export function AdminManageStudents() {
                 <td className="px-6 py-4 font-medium text-slate-900">{s.studentId}</td>
                 <td className="px-6 py-4">{s.name}</td>
                 <td className="px-6 py-4">
-                  <span className="px-2 py-1 bg-slate-100 text-slate-700 rounded-md font-bold">{s.class}</span>
+                  <div className="flex flex-col items-start gap-1">
+                    <span className="rounded-md bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700">สามัญ: {s.class}</span>
+                    <span className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">ศาสนา: {s.religionClass || '-'}</span>
+                  </div>
                 </td>
                 <td className="px-6 py-4 text-slate-500">{s.phone}</td>
                 <td className="px-6 py-4 text-slate-500">{s.parentName}</td>
