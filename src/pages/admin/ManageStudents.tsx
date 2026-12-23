@@ -5,9 +5,43 @@ import { Input } from '@/components/ui/Input';
 import Swal from 'sweetalert2';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { createManagedProfile, deleteManagedProfile, saveSchoolUser, updateManagedProfile, updateSchoolData } from '@/lib/schoolStore';
-import { downloadSpreadsheetTemplate, spreadsheetFileToObjects } from '@/lib/spreadsheet';
+import { spreadsheetFileToObjects } from '@/lib/spreadsheet';
+import { downloadStudentImportTemplate } from '@/lib/studentTemplate';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.3/1', 'ม.4/1', 'ม.4/2', 'ม.5/1', 'ม.6/1'];
+const STUDENT_PREFIXES = ['Mr.', 'Mrs.', 'Ms.', 'นาย', 'นาง', 'นางสาว', 'เด็กชาย', 'เด็กหญิง', 'Master', 'ด.ช.', 'ด.ญ.'];
+
+const normalizeImportHeader = (value: string) => value.replace(/[*()]/g, '').replace(/\s+/g, '').toLowerCase();
+
+function getStudentImportValue(row: Record<string, string>, ...headers: string[]) {
+  const normalizedRow = Object.fromEntries(Object.entries(row).map(([key, value]) => [normalizeImportHeader(key), value.trim()]));
+  for (const header of headers) {
+    const value = normalizedRow[normalizeImportHeader(header)];
+    if (value) return value;
+  }
+  return '';
+}
+
+function parseStudentBirthDate(value: string) {
+  if (!value) return undefined;
+
+  const yearFirst = value.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  const dayFirst = value.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  const match = yearFirst || dayFirst;
+  if (!match) throw new Error(`รูปแบบวันเกิดไม่ถูกต้อง: ${value}`);
+
+  let year = Number(yearFirst ? match[1] : match[3]);
+  const month = Number(match[2]);
+  const day = Number(yearFirst ? match[3] : match[1]);
+  if (year >= 2400) year -= 543;
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day) {
+    throw new Error(`วันเกิดไม่ถูกต้อง: ${value}`);
+  }
+
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
 
 export function AdminManageStudents() {
   const [view, setView] = useState<'list' | 'form' | 'report'>('list');
@@ -44,17 +78,56 @@ export function AdminManageStudents() {
   const handleSaveForm = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
-    const studentId = (form.elements.namedItem('studentId') as HTMLInputElement).value.trim();
-    const firstName = (form.elements.namedItem('firstName') as HTMLInputElement).value.trim();
-    const lastName = (form.elements.namedItem('lastName') as HTMLInputElement).value.trim();
-    const className = (form.elements.namedItem('className') as HTMLSelectElement).value;
-    const parentId = (form.elements.namedItem('parentId') as HTMLSelectElement).value;
-    const phone = (form.elements.namedItem('phone') as HTMLInputElement).value.trim();
-    const prefix = (form.elements.namedItem('prefix') as HTMLSelectElement).value;
-    const status = (form.elements.namedItem('studentStatus') as HTMLSelectElement).value;
-    const studentType = (form.elements.namedItem('studentType') as HTMLSelectElement).value;
+    const formData = new FormData(form);
+    const value = (field: string) => String(formData.get(field) || '').trim();
+    const studentId = value('studentId');
+    const firstName = value('firstName');
+    const lastName = value('lastName');
+    const prefix = value('prefix');
+    const parentId = value('parentId');
+    const parentIds = parentId ? [parentId] : [];
+    const houseNo = value('houseNo');
+    const moo = value('moo');
+    const street = value('street');
+    const subdistrict = value('subdistrict');
+    const district = value('district');
+    const province = value('province');
+    const postalCode = value('postalCode');
     const normalizedId = editingStudent?.id;
-    const normalizedName = `${prefix === 'กรุณาเลือก' ? '' : `${prefix} `}${firstName} ${lastName}`.trim();
+    const normalizedName = `${prefix ? `${prefix} ` : ''}${firstName} ${lastName}`.trim();
+    const studentData = {
+      role: 'student' as const,
+      name: normalizedName,
+      studentId,
+      firstName,
+      lastName,
+      prefix: prefix || undefined,
+      birthDate: value('birthDate') || undefined,
+      educationLevel: value('educationLevel') || undefined,
+      classFullName: value('classFullName') || undefined,
+      class: value('className') || undefined,
+      studentNumber: value('studentNumber') || undefined,
+      phone: value('phone') || undefined,
+      email: value('email') || undefined,
+      nickname: value('nickname') || undefined,
+      nationalId: value('nationalId') || undefined,
+      nationality: value('nationality') || undefined,
+      ethnicity: value('ethnicity') || undefined,
+      religion: value('religion') || undefined,
+      bloodType: value('bloodType') || undefined,
+      status: value('studentStatus'),
+      houseNo: houseNo || undefined,
+      moo: moo || undefined,
+      street: street || undefined,
+      subdistrict: subdistrict || undefined,
+      district: district || undefined,
+      province: province || undefined,
+      provinceCode: value('provinceCode') || undefined,
+      postalCode: postalCode || undefined,
+      address: [houseNo, moo && `หมู่ ${moo}`, street, subdistrict, district, province, postalCode].filter(Boolean).join(' ') || undefined,
+      studentType: value('studentType') || undefined,
+      parentIds
+    };
     if (users.some(user => user.role === 'student' && user.studentId === studentId && user.id !== normalizedId)) {
       Swal.fire('รหัสนักเรียนซ้ำ', 'รหัสนักเรียนนี้ถูกใช้งานแล้ว', 'warning');
       return;
@@ -70,16 +143,15 @@ export function AdminManageStudents() {
     }).then(async (result) => {
       if (result.isConfirmed) {
         const existing = users.find(user => user.id === normalizedId);
-        const parentIds = parentId ? [parentId] : [];
 
         if (editingStudent && normalizedId) {
           try {
-            await updateManagedProfile({ ...existing, id: normalizedId, role: 'student', name: normalizedName, studentId, class: className, phone, status, studentType, parentIds }, studentId);
+            await updateManagedProfile({ ...existing, ...studentData, id: normalizedId }, studentId);
           } catch (error) {
             Swal.fire('แก้ไขข้อมูลไม่สำเร็จ', error instanceof Error ? error.message : 'ไม่สามารถเชื่อม Supabase ได้', 'error');
             return;
           }
-          saveSchoolUser({ ...existing, id: normalizedId, role: 'student', name: normalizedName, studentId, class: className, phone, status, studentType, parentIds });
+          saveSchoolUser({ ...existing, ...studentData, id: normalizedId });
           updateSchoolData(current => ({
             ...current,
             users: current.users.map(parent => parent.role === 'parent'
@@ -102,9 +174,9 @@ export function AdminManageStudents() {
           });
           if (!passwordResult.isConfirmed || String(passwordResult.value || '').length < 6) return;
           try {
-            const id = await createManagedProfile({ role: 'student', name: normalizedName, studentId, class: className, phone, status, studentType, parentIds }, studentId, String(passwordResult.value));
+            const id = await createManagedProfile(studentData, studentId, String(passwordResult.value));
             if (!id) throw new Error('ไม่สามารถรับ ID บัญชีใหม่ได้');
-            saveSchoolUser({ id, role: 'student', name: normalizedName, studentId, class: className, phone, status, studentType, parentIds });
+            saveSchoolUser({ ...studentData, id });
             updateSchoolData(current => ({
               ...current,
               users: current.users.map(parent => parent.role === 'parent'
@@ -126,14 +198,14 @@ export function AdminManageStudents() {
     Swal.fire({
       title: 'นำเข้าข้อมูลนักเรียนจาก Excel หรือ CSV',
       html: `
-        <div class="text-sm text-slate-500 mb-2">กรุณาเลือกไฟล์ .xlsx หรือ .csv</div>
+        <div class="text-sm text-slate-500 mb-2">กรุณาเลือกไฟล์แม่แบบนักเรียน .xlsx, .xls หรือ .csv</div>
        <div class="mb-4">
          <a id="download-student-template" href="#" class="text-xs text-blue-600 hover:underline flex items-center justify-center gap-1">
            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
            ดาวน์โหลดไฟล์แม่แบบ (Template)
          </a>
        </div>
-        <input type="file" id="excel-file" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100" accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel">
+        <input type="file" id="excel-file" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100" accept=".csv,.xls,.xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel">
       `,
       showCancelButton: true,
       confirmButtonText: 'อัปโหลด',
@@ -142,7 +214,7 @@ export function AdminManageStudents() {
       didOpen: () => {
         document.getElementById('download-student-template')?.addEventListener('click', event => {
           event.preventDefault();
-          downloadSpreadsheetTemplate('แม่แบบข้อมูลนักเรียน.xlsx', ['student_id', 'name', 'class', 'phone', 'status', 'student_type', 'password']);
+          downloadStudentImportTemplate();
         });
       },
       preConfirm: () => {
@@ -162,18 +234,100 @@ export function AdminManageStudents() {
         Swal.fire('อ่านไฟล์ไม่สำเร็จ', error instanceof Error ? error.message : 'กรุณาตรวจสอบไฟล์แล้วลองใหม่', 'error');
         return;
       }
-      let success = 0;
-      let failed = 0;
-      for (const row of rows) {
-        const studentId = row.student_id || row.studentid || '';
-        const name = row.name || '';
-        if (!studentId || !name) { failed += 1; continue; }
-        try {
-          const id = await createManagedProfile({ role: 'student', name, studentId, class: row.class || row.class_name || undefined, phone: row.phone || undefined, status: row.status || 'กำลังศึกษา', studentType: row.student_type || undefined, parentIds: [] }, studentId, row.password || 'Password123!');
-          if (id) { saveSchoolUser({ id, role: 'student', name, studentId, class: row.class || row.class_name || undefined, phone: row.phone || undefined, status: row.status || 'กำลังศึกษา', studentType: row.student_type || undefined, parentIds: [] }); success += 1; }
-        } catch { failed += 1; }
+      if (rows.length === 0) {
+        Swal.fire('ไม่พบข้อมูล', 'ไฟล์ไม่มีข้อมูลนักเรียนใต้แถวหัวตาราง', 'warning');
+        return;
       }
-      Swal.fire('นำเข้าข้อมูลนักเรียน', `สำเร็จ ${success} รายการ · ไม่สำเร็จ ${failed} รายการ`, failed ? 'warning' : 'success');
+
+      let success = 0;
+      let incompleteData = 0;
+      let failedToCreate = 0;
+      let firstDataError = '';
+      let firstCreateError = '';
+      for (const row of rows) {
+        const studentId = getStudentImportValue(row, 'รหัสนักเรียน', 'student_id', 'studentid');
+        const prefix = getStudentImportValue(row, 'คำนำหน้าชื่อ', 'prefix');
+        const firstName = getStudentImportValue(row, 'ชื่อ', 'first_name', 'firstname');
+        const lastName = getStudentImportValue(row, 'นามสกุล', 'last_name', 'lastname');
+        const educationLevel = getStudentImportValue(row, 'ระดับการศึกษา', 'education_level');
+        const classFullName = getStudentImportValue(row, 'ชื่อห้องเรียน(ชื่อเต็ม)', 'class_full_name');
+        const className = getStudentImportValue(row, 'ชื่อห้องเรียน(ชื่อย่อ)', 'class', 'class_name');
+        const status = getStudentImportValue(row, 'สถานะ', 'status');
+        if (!studentId || !prefix || !firstName || !lastName || !educationLevel || !classFullName || !className || !status) {
+          incompleteData += 1;
+          continue;
+        }
+        let birthDate: string | undefined;
+        try {
+          birthDate = parseStudentBirthDate(getStudentImportValue(row, 'วว/ดด/พ.ศ. เกิด', 'birth_date'));
+        } catch (error) {
+          incompleteData += 1;
+          if (!firstDataError) firstDataError = error instanceof Error ? error.message : 'รูปแบบวันเกิดไม่ถูกต้อง';
+          continue;
+        }
+
+        const phone = getStudentImportValue(row, 'เบอร์โทร', 'phone');
+        const email = getStudentImportValue(row, 'e-Mail Address', 'email');
+        const houseNo = getStudentImportValue(row, 'ที่อยู่บ้านเลขที่', 'house_no');
+        const moo = getStudentImportValue(row, 'หมู่ที่', 'moo');
+        const street = getStudentImportValue(row, 'ถนน', 'street');
+        const subdistrict = getStudentImportValue(row, 'แขวง/ตำบล', 'subdistrict');
+        const district = getStudentImportValue(row, 'เขต/อำเภอ', 'district');
+        const province = getStudentImportValue(row, 'จังหวัด', 'province');
+        const postalCode = getStudentImportValue(row, 'รหัสไปรษณีย์', 'postal_code');
+        const name = `${prefix} ${firstName} ${lastName}`.trim();
+        try {
+          const user = {
+            role: 'student' as const,
+            name,
+            studentId,
+            prefix,
+            firstName,
+            lastName,
+            birthDate,
+            educationLevel,
+            classFullName,
+            class: className,
+            studentNumber: getStudentImportValue(row, 'เลขที่', 'student_number') || undefined,
+            phone: phone || undefined,
+            email: email || undefined,
+            nickname: getStudentImportValue(row, 'ชื่อเล่น', 'nickname') || undefined,
+            nationalId: getStudentImportValue(row, 'เลขบัตรประชาชน', 'national_id') || undefined,
+            nationality: getStudentImportValue(row, 'สัญชาติ', 'nationality') || undefined,
+            ethnicity: getStudentImportValue(row, 'เชื้อชาติ', 'ethnicity') || undefined,
+            religion: getStudentImportValue(row, 'ศาสนา', 'religion') || undefined,
+            bloodType: getStudentImportValue(row, 'หมู่เลือด', 'blood_type') || undefined,
+            status,
+            houseNo: houseNo || undefined,
+            moo: moo || undefined,
+            street: street || undefined,
+            subdistrict: subdistrict || undefined,
+            district: district || undefined,
+            province: province || undefined,
+            provinceCode: getStudentImportValue(row, 'รหัสจังหวัด', 'province_code') || undefined,
+            postalCode: postalCode || undefined,
+            address: [houseNo, moo && `หมู่ ${moo}`, street, subdistrict, district, province, postalCode].filter(Boolean).join(' ') || undefined,
+            parentIds: []
+          };
+          const id = await createManagedProfile(user, studentId, 'Password123!');
+          if (!id) throw new Error('ไม่สามารถเชื่อมต่อ Supabase เพื่อสร้างบัญชีได้');
+          saveSchoolUser({ ...user, id });
+          success += 1;
+        } catch (error) {
+          failedToCreate += 1;
+          if (!firstCreateError) firstCreateError = error instanceof Error ? error.message : 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ';
+        }
+      }
+
+      const failed = incompleteData + failedToCreate;
+      const summary = [
+        `สำเร็จ ${success} รายการ`,
+        `ไม่สำเร็จ ${failed} รายการ`,
+        ...(incompleteData ? [`ข้อมูลไม่ครบตามคอลัมน์บังคับ: ${incompleteData} รายการ`] : []),
+        ...(firstDataError ? [`รายละเอียดข้อมูล: ${firstDataError}`] : []),
+        ...(failedToCreate ? [`สร้างบัญชีไม่สำเร็จ: ${failedToCreate} รายการ`, `รายละเอียด: ${firstCreateError}`] : [])
+      ];
+      Swal.fire({ title: 'นำเข้าข้อมูลนักเรียน', text: summary.join('\n'), icon: failed ? 'warning' : 'success' });
     });
   };
 
@@ -256,10 +410,13 @@ export function AdminManageStudents() {
 
   if (view === 'form') {
     const nameParts = String(editingStudent?.name || '').trim().split(/\s+/);
-    const knownPrefixes = ['ด.ช.', 'ด.ญ.', 'นาย', 'นางสาว', 'นาง'];
-    const currentPrefix = knownPrefixes.includes(nameParts[0]) ? nameParts[0] : 'กรุณาเลือก';
-    const currentFirstName = currentPrefix === 'กรุณาเลือก' ? nameParts[0] || '' : nameParts[1] || '';
-    const currentLastName = currentPrefix === 'กรุณาเลือก' ? nameParts.slice(1).join(' ') : nameParts.slice(2).join(' ');
+    const parsedPrefix = STUDENT_PREFIXES.includes(nameParts[0]) ? nameParts[0] : '';
+    const currentPrefix = editingStudent?.prefix || parsedPrefix;
+    const nameOffset = parsedPrefix ? 1 : 0;
+    const currentFirstName = editingStudent?.firstName || nameParts[nameOffset] || '';
+    const currentLastName = editingStudent?.lastName || nameParts.slice(nameOffset + 1).join(' ');
+    const classLevel = String(editingStudent?.class || '').match(/^ม\.(\d+)/)?.[1];
+    const currentEducationLevel = editingStudent?.educationLevel || (classLevel ? `มัธยมศึกษาปีที่ ${classLevel}` : '');
     const currentParentId = editingStudent?.parentIds?.[0] || users.find(user => user.role === 'parent' && user.childrenIds?.includes(editingStudent?.id))?.id || '';
     return (
       <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-200">
@@ -318,11 +475,8 @@ export function AdminManageStudents() {
 
               <div className="flex gap-4">
                 <div className="w-1/2">
-                  <label className="block text-sm font-bold text-slate-700 mb-1">ระดับ</label>
-                  <select defaultValue={editingStudent?.class?.startsWith('ม.4') || editingStudent?.class?.startsWith('ม.5') || editingStudent?.class?.startsWith('ม.6') ? 'มัธยมศึกษาตอนปลาย' : 'มัธยมศึกษาตอนต้น'} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
-                    <option value="มัธยมศึกษาตอนต้น">มัธยมศึกษาตอนต้น</option>
-                    <option value="มัธยมศึกษาตอนปลาย">มัธยมศึกษาตอนปลาย</option>
-                  </select>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">ระดับการศึกษา</label>
+                  <Input name="educationLevel" defaultValue={currentEducationLevel} className="bg-white" required={!editingStudent} />
                 </div>
                 <div className="w-1/2">
                   <label className="block text-sm font-bold text-slate-700 mb-1">กลุ่มเรียน</label>
@@ -342,12 +496,9 @@ export function AdminManageStudents() {
               <div className="flex gap-4">
                 <div className="w-1/3">
                   <label className="block text-sm font-bold text-slate-700 mb-1">คำนำหน้า</label>
-                  <select name="prefix" defaultValue={currentPrefix} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
-                    <option value="กรุณาเลือก">กรุณาเลือก</option>
-                    <option>ด.ช.</option>
-                    <option>ด.ญ.</option>
-                    <option>นาย</option>
-                    <option>นางสาว</option>
+                  <select name="prefix" defaultValue={currentPrefix} required={!editingStudent} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                    <option value="">กรุณาเลือก</option>
+                    {Array.from(new Set([...STUDENT_PREFIXES, ...(currentPrefix ? [currentPrefix] : [])])).map(prefix => <option key={prefix}>{prefix}</option>)}
                   </select>
                 </div>
                 <div className="w-2/3">
@@ -358,7 +509,7 @@ export function AdminManageStudents() {
 
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">ชื่อเล่น</label>
-                <Input className="bg-white" />
+                <Input name="nickname" defaultValue={editingStudent?.nickname || ''} className="bg-white" />
               </div>
 
               <div className="flex gap-4">
@@ -383,7 +534,7 @@ export function AdminManageStudents() {
 
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">เลขบัตรประชาชน</label>
-                <Input className="bg-white" maxLength={13} />
+                <Input name="nationalId" defaultValue={editingStudent?.nationalId || ''} className="bg-white" maxLength={13} />
               </div>
 
               <div>
@@ -398,13 +549,13 @@ export function AdminManageStudents() {
                 </div>
                 <div className="w-1/2">
                   <label className="block text-sm font-bold text-slate-700 mb-1">สัญชาติ</label>
-                  <Input className="bg-white" defaultValue="ไทย" />
+                  <Input name="nationality" defaultValue={editingStudent?.nationality || ''} className="bg-white" />
                 </div>
               </div>
 
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">ศาสนา</label>
-                <Input className="bg-white" defaultValue="พุทธ" />
+                <Input name="religion" defaultValue={editingStudent?.religion || ''} className="bg-white" />
               </div>
 
               <div>
@@ -415,6 +566,7 @@ export function AdminManageStudents() {
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">สถานะ</label>
                   <select name="studentStatus" defaultValue={editingStudent?.status || 'กำลังศึกษา'} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                  {editingStudent?.status && !masterData.studentStatuses.some(item => item.name === editingStudent.status) && <option value={editingStudent.status}>{editingStudent.status}</option>}
                   {masterData.studentStatuses.filter(item => item.active).map(item => <option key={item.id} value={item.name}>{item.name}</option>)}
                 </select>
               </div>
@@ -448,17 +600,21 @@ export function AdminManageStudents() {
                 <Input className="bg-slate-50" />
               </div>
 
-              <div className="flex gap-4">
-                <div className="flex-1">
-                  <label className="block text-sm font-bold text-slate-700 mb-1">ห้องเรียน</label>
-                  <select name="className" defaultValue={editingStudent?.class || 'ม.1/1'} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
-                        <option>โปรดเลือก</option>
-                          {availableClasses.map(className => <option key={className} value={className}>{className}</option>)}
-                  </select>
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">ชื่อห้องเรียน (ชื่อเต็ม)</label>
+                  <Input name="classFullName" defaultValue={editingStudent?.classFullName || editingStudent?.class || ''} className="bg-white" required={!editingStudent} />
                 </div>
-                <div className="w-1/3">
-                  <label className="block text-sm font-bold text-slate-700 mb-1">เลขที่</label>
-                  <Input type="number" className="bg-slate-50" />
+                <div className="flex gap-4">
+                  <div className="flex-1">
+                    <label className="block text-sm font-bold text-slate-700 mb-1">ชื่อห้องเรียน (ชื่อย่อ)</label>
+                    <Input name="className" list="student-class-options" defaultValue={editingStudent?.class || ''} className="bg-white" required={!editingStudent} />
+                    <datalist id="student-class-options">{availableClasses.map(className => <option key={className} value={className} />)}</datalist>
+                  </div>
+                  <div className="w-1/3">
+                    <label className="block text-sm font-bold text-slate-700 mb-1">เลขที่</label>
+                    <Input name="studentNumber" defaultValue={editingStudent?.studentNumber || ''} className="bg-slate-50" />
+                  </div>
                 </div>
               </div>
 
@@ -495,7 +651,7 @@ export function AdminManageStudents() {
               <div className="flex gap-4 items-end">
                 <div className="flex-1">
                   <label className="block text-sm font-bold text-slate-700 mb-1">วัน/เดือน/ปี เกิด</label>
-                  <Input type="date" className="bg-white" />
+                  <Input name="birthDate" type="date" defaultValue={editingStudent?.birthDate?.slice(0, 10) || ''} className="bg-white" />
                 </div>
                 <div className="text-sm font-medium text-slate-500 mb-2">
                   อายุ 0 ปี 0 เดือน 0 วัน
@@ -508,6 +664,11 @@ export function AdminManageStudents() {
               </div>
 
               <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">อีเมล</label>
+                <Input name="email" type="email" defaultValue={editingStudent?.email || ''} className="bg-white" />
+              </div>
+
+              <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">วันหมดอายุ (บัตรประชาชน)</label>
                 <Input type="date" className="bg-white" />
               </div>
@@ -515,17 +676,27 @@ export function AdminManageStudents() {
               <div className="flex gap-4">
                 <div className="flex-1">
                   <label className="block text-sm font-bold text-slate-700 mb-1">เชื้อชาติ</label>
-                  <Input className="bg-white" defaultValue="ไทย" />
+                  <Input name="ethnicity" defaultValue={editingStudent?.ethnicity || ''} className="bg-white" />
                 </div>
                 <div className="flex-1">
                   <label className="block text-sm font-bold text-slate-700 mb-1">หมู่เลือด</label>
-                  <select className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
-                    <option>ไม่ระบุ</option>
-                    <option>A</option>
-                    <option>B</option>
-                    <option>AB</option>
-                    <option>O</option>
+                  <select name="bloodType" defaultValue={editingStudent?.bloodType || ''} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+                    <option value="">ไม่ระบุ</option><option>A</option><option>B</option><option>AB</option><option>O</option>
                   </select>
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-4">
+                <h3 className="mb-3 font-bold text-slate-700">ที่อยู่ตามทะเบียน</h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div><label className="mb-1 block text-sm font-bold text-slate-700">ที่อยู่บ้านเลขที่</label><Input name="houseNo" defaultValue={editingStudent?.houseNo || ''} className="bg-white" /></div>
+                  <div><label className="mb-1 block text-sm font-bold text-slate-700">หมู่ที่</label><Input name="moo" defaultValue={editingStudent?.moo || ''} className="bg-white" /></div>
+                  <div><label className="mb-1 block text-sm font-bold text-slate-700">ถนน</label><Input name="street" defaultValue={editingStudent?.street || ''} className="bg-white" /></div>
+                  <div><label className="mb-1 block text-sm font-bold text-slate-700">แขวง/ตำบล</label><Input name="subdistrict" defaultValue={editingStudent?.subdistrict || ''} className="bg-white" /></div>
+                  <div><label className="mb-1 block text-sm font-bold text-slate-700">เขต/อำเภอ</label><Input name="district" defaultValue={editingStudent?.district || ''} className="bg-white" /></div>
+                  <div><label className="mb-1 block text-sm font-bold text-slate-700">จังหวัด</label><Input name="province" defaultValue={editingStudent?.province || ''} className="bg-white" /></div>
+                  <div><label className="mb-1 block text-sm font-bold text-slate-700">รหัสจังหวัด</label><Input name="provinceCode" defaultValue={editingStudent?.provinceCode || ''} className="bg-white" /></div>
+                  <div><label className="mb-1 block text-sm font-bold text-slate-700">รหัสไปรษณีย์</label><Input name="postalCode" defaultValue={editingStudent?.postalCode || ''} className="bg-white" /></div>
                 </div>
               </div>
 

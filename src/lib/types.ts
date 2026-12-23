@@ -14,6 +14,16 @@ export interface User {
   subdistrict?: string;
   address?: string;
   studentId?: string; // student
+  firstName?: string;
+  lastName?: string;
+  nickname?: string;
+  educationLevel?: string;
+  classFullName?: string;
+  nationality?: string;
+  ethnicity?: string;
+  religion?: string;
+  bloodType?: string;
+  provinceCode?: string;
   teacherId?: string;
   department?: string;
   position?: string;

@@ -73,6 +73,8 @@ https://<username>.github.io/sw-school/
 3. รัน migration ทั้งหมดในโฟลเดอร์ `supabase/migrations` ผ่าน Supabase SQL Editor หรือ Supabase CLI
 4. สร้างผู้ใช้งานใน Supabase Auth และกำหนด role/ข้อมูลโปรไฟล์ในตาราง `public.profiles`
 
+แม่แบบนำเข้าข้อมูลนักเรียนมีชีต `Data`, `Province` และ `Title` โดยระบบแปลงปี พ.ศ. ในวันเกิดเป็น ค.ศ. ก่อนบันทึก สำหรับฟิลด์นักเรียนเพิ่มเติมให้รัน migration `20261223140000_student_template_fields.sql` บน Supabase ก่อนนำเข้า
+
 ### ตั้งค่าสำหรับ GitHub Pages
 
 ระบบ deploy ผ่าน GitHub Actions ต้องมี Secrets สองค่าใน Repository:
@@ -123,7 +125,7 @@ where email = 'alias-61646d696e@login.sw-school.invalid';
 
 ### ตั้งค่าการเพิ่มและลบบัญชีผ่านแอดมิน
 
-1. รัน migration ใหม่ `20261222120000_admin_profile_crud.sql` เพื่อเพิ่มฟิลด์ตำแหน่งและสิทธิ์ CRUD สำหรับแอดมิน
+1. รัน migration ใหม่ตามลำดับเวลา รวมถึง `20261222120000_admin_profile_crud.sql` และ `20261223140000_student_template_fields.sql`
 2. ติดตั้ง Supabase CLI และล็อกอินโปรเจกต์:
 
 ```bash
@@ -145,7 +147,7 @@ supabase functions deploy admin-profile --no-verify-jwt
 
 Edge Function ต้องตรวจ JWT และ role แอดมินภายในฟังก์ชันเอง จึงไม่อนุญาตให้เรียกสร้างหรือลบบัญชีโดยผู้ใช้ทั่วไป ฟังก์ชันใช้ `SUPABASE_SERVICE_ROLE_KEY` บนฝั่ง server เท่านั้น และต้องไม่ใส่ service-role key ในไฟล์ `.env.local` หรือ GitHub Secrets ของตัวแปร `VITE_*`
 
-เมื่อเพิ่มครู ผู้ปกครอง หรือนักเรียนผ่านหน้าจัดการ ระบบจะสร้างบัญชีใน Supabase Auth พร้อมแถว `public.profiles` และกำหนดรหัสผ่านเริ่มต้นที่แอดมินตั้งผ่านหน้าเว็บ การแก้ไขจะอัปเดตโปรไฟล์ และการลบจะลบทั้ง Auth และโปรไฟล์
+เมื่อเพิ่มครู ผู้ปกครอง หรือนักเรียนผ่านหน้าจัดการ ระบบจะสร้างบัญชีใน Supabase Auth พร้อมแถว `public.profiles` และกำหนดรหัสผ่านเริ่มต้นที่แอดมินตั้งผ่านหน้าเว็บ การแก้ไขจะอัปเดตโปรไฟล์ และการลบจะลบทั้ง Auth และโปรไฟล์ หลังอัปเดต Edge Function ให้ deploy `admin-profile` ใหม่ด้วย
 
 ## ปัญหาที่พบและแก้ไขแล้ว
 
