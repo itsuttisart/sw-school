@@ -14,7 +14,7 @@ export function ParentDashboard({ user }: { user: User }) {
   const [schedules, setSchedules] = useState<Array<{ id: string; day: string; period: number; className: string; subject: string }>>([]);
   useEffect(() => { loadSchedules().then(setSchedules).catch(() => undefined); }, []);
   const dayName = new Intl.DateTimeFormat('th-TH', { weekday: 'long' }).format(new Date());
-  const dayMap: Record<string, string> = { 'วันจันทร์': 'จันทร์', 'วันอังคาร': 'อังคาร', 'วันพุธ': 'พุธ', 'วันพฤหัสบดี': 'พฤหัสบดี', 'วันศุกร์': 'ศุกร์' };
+  const dayMap: Record<string, string> = { 'วันจันทร์': 'จันทร์', 'วันอังคาร': 'อังคาร', 'วันพุธ': 'พุธ', 'วันพฤหัสบดี': 'พฤหัสบดี', 'วันศุกร์': 'ศุกร์', 'วันเสาร์': 'เสาร์', 'วันอาทิตย์': 'อาทิตย์' };
   const childSchedules = schedules.filter(item => item.day === dayMap[dayName] && children.some(child => child.class === item.className));
 
   return (

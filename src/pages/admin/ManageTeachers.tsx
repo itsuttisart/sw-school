@@ -8,10 +8,34 @@ import { createManagedProfile, deleteManagedProfile, loadAdminSettings, saveScho
 import { normalizeThaiMobileNumber } from '@/lib/spreadsheet';
 import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { csvRowsToObjects } from '@/lib/csv';
+import type { User } from '@/lib/types';
 import * as XLSX from 'xlsx';
 
 const AVAILABLE_CLASSES = ['ทั้งหมด', 'ม.1/1', 'ม.1/2', 'ม.2/1', 'ม.2/2', 'ม.2/3', 'ม.3/1', 'ม.3/2', 'ม.4/1', 'ม.5/1', 'ม.6/1'];
 const normalizeImportHeader = (value: unknown) => String(value ?? '').normalize('NFC').replace(/[\u00a0\u200b]/g, ' ').replace(/[*()]/g, '').replace(/[\s_-]+/g, '').toLowerCase();
+const STAFF_PREFIXES = ['นาย', 'นาง', 'นางสาว'];
+
+function normalizeStaffPrefix(value: string) {
+  const normalized = value.normalize('NFC').replace(/[\s.]/g, '').toLowerCase();
+  if (['นส', 'นางสาว'].includes(normalized)) return 'นางสาว';
+  return value.trim();
+}
+
+function getTeacherNameParts(teacher?: Partial<User> | null) {
+  const fullName = String(teacher?.name || '').trim();
+  const storedPrefix = String(teacher?.prefix || '').trim();
+  const rawPrefix = storedPrefix || ['นางสาว', 'น.ส.', 'น.ส', 'นาง', 'นาย'].find(prefix => fullName.startsWith(`${prefix} `)) || '';
+  const prefix = normalizeStaffPrefix(rawPrefix);
+  const unprefixedName = rawPrefix && fullName.startsWith(rawPrefix)
+    ? fullName.slice(rawPrefix.length).trim()
+    : fullName;
+  const nameParts = unprefixedName.split(/\s+/).filter(Boolean);
+  return {
+    prefix,
+    firstName: teacher?.firstName?.trim() || nameParts[0] || '',
+    lastName: teacher?.lastName?.trim() || nameParts.slice(1).join(' ')
+  };
+}
 
 function normalizeStaffBirthDate(value: string) {
   if (!value) return undefined;
@@ -36,13 +60,16 @@ export function AdminManageTeachers() {
   const { users, masterData } = useSchoolData();
   const [teacherRoles, setTeacherRoles] = useState<Array<{ id: string; name: string }>>([]);
   const [positions, setPositions] = useState<Array<{ id: number; name: string }>>([]);
-  const teachers = users.filter(user => user.role === 'teacher').map(user => ({ ...user, teacherId: user.teacherId || user.id, department: user.department || 'ไม่ระบุกลุ่มสาระ', advisoryClass: user.advisoryClass || 'ไม่มี', phone: user.phone || '-', email: user.email || '-' }));
+  const teachers = users.filter(user => user.role === 'teacher')
+    .map(user => ({ ...user, teacherId: user.teacherId || user.id, department: user.department || 'ไม่ระบุกลุ่มสาระ', advisoryClass: user.advisoryClass || 'ไม่มี', phone: user.phone || '-', email: user.email || '-' }))
+    .sort((left, right) => left.teacherId.localeCompare(right.teacherId, undefined, { numeric: true, sensitivity: 'base' }));
   const classFilters = ['ทั้งหมด', ...Array.from(new Set([...AVAILABLE_CLASSES.filter(className => className !== 'ทั้งหมด'), ...users.filter(user => user.role === 'student').map(user => user.class).filter((value): value is string => Boolean(value))]))];
   const [searchTerm, setSearchTerm] = useState('');
   const [filterClass, setFilterClass] = useState('ทั้งหมด');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<any>(null);
+  const editingNameParts = getTeacherNameParts(editingTeacher);
 
   useEffect(() => {
     const loadOptions = async () => {
@@ -63,7 +90,9 @@ export function AdminManageTeachers() {
   }, []);
 
   const filteredTeachers = teachers.filter(t => {
-    const matchesSearch = t.name.includes(searchTerm) || t.department.includes(searchTerm) || t.teacherId.includes(searchTerm);
+    const query = searchTerm.trim().toLocaleLowerCase();
+    const matchesSearch = !query || [t.name, t.department, t.teacherId, t.position, t.advisoryClass, t.phone, t.email]
+      .some(value => String(value || '').toLocaleLowerCase().includes(query));
     const matchesClass = filterClass === 'ทั้งหมด' || t.advisoryClass === filterClass;
     return matchesSearch && matchesClass;
   });
@@ -98,6 +127,8 @@ export function AdminManageTeachers() {
     const extra = {
       customRoleId,
       prefix,
+      firstName,
+      lastName,
       nameEn: (form.elements.namedItem('t-firstname_en') as HTMLInputElement)?.value.trim(),
       lastNameEn: (form.elements.namedItem('t-lastname_en') as HTMLInputElement)?.value.trim(),
       nationalId: (form.elements.namedItem('t-idcard') as HTMLInputElement)?.value.trim(),
@@ -309,7 +340,7 @@ export function AdminManageTeachers() {
         const rowNumber = firstDataRow + rowIndex;
         try {
           if (Object.values(row).every(value => !clean(value))) continue;
-          const prefix = get(row, 'คำนำหน้าชื่อ');
+          const prefix = normalizeStaffPrefix(get(row, 'คำนำหน้าชื่อ'));
           const firstName = get(row, 'ชื่อ');
           const lastName = get(row, 'นามสกุล');
           const phone = normalizeThaiMobileNumber(get(row, 'เบอร์โทรศัพท์มือถือ'));
@@ -344,6 +375,7 @@ export function AdminManageTeachers() {
           const birthDate = normalizeStaffBirthDate(get(row, 'วัน/เดือน/ปี เกิด'));
           const user: Parameters<typeof createManagedProfile>[0] & Record<string, unknown> = {
             role: 'teacher', customRoleId: role.id, name, phone, teacherId: teacherId || undefined, email: get(row, 'E-Mail') || undefined,
+            firstName, lastName,
             department: role.name, position: configuredPosition.name, showMobilePhone: false, showEmail: false,
             prefix, nameEn: get(row, 'ชื่อ(EN)'), lastNameEn: get(row, 'นามสกุลชื่อ(EN)'),
             nationalId: get(row, 'เลขบัตรประชาชน'), birthDate,
@@ -436,7 +468,7 @@ export function AdminManageTeachers() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
           <Input 
-            placeholder="ค้นหาชื่อ, รหัสครู, หรือกลุ่มสาระ..." 
+            placeholder="ค้นหาชื่อบุคลากรหรือรหัสครู..."
             className="pl-10 bg-slate-50 border-slate-200"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -534,18 +566,16 @@ export function AdminManageTeachers() {
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">คำนำหน้า</label>
                     <div className="col-span-2 flex gap-2">
-                      <select name="t-prefix" defaultValue={editingTeacher?.prefix || ''} className="flex-1 rounded-md border border-slate-200 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white">
+                      <select name="t-prefix" defaultValue={editingNameParts.prefix} className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white">
                         <option value="">กรุณาเลือก</option>
-                        <option value="นาย">นาย</option>
-                        <option value="นาง">นาง</option>
-                        <option value="นางสาว">นางสาว</option>
+                        {STAFF_PREFIXES.map(prefix => <option key={prefix} value={prefix}>{prefix}</option>)}
+                        {editingNameParts.prefix && !STAFF_PREFIXES.includes(editingNameParts.prefix) && <option value={editingNameParts.prefix}>{editingNameParts.prefix}</option>}
                       </select>
-                      <Input className="flex-1 bg-slate-50" readOnly />
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">ชื่อ</label>
-                    <Input name="t-firstname" defaultValue={editingTeacher?.name?.split(' ')[0]} required className="col-span-2 border-pink-500 focus:ring-pink-500" />
+                    <Input name="t-firstname" defaultValue={editingNameParts.firstName} required className="col-span-2 border-pink-500 focus:ring-pink-500" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">ชื่อ (EN)</label>
@@ -597,7 +627,7 @@ export function AdminManageTeachers() {
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">นามสกุล</label>
-                    <Input name="t-lastname" defaultValue={editingTeacher?.name?.split(' ').slice(1).join(' ')} required className="col-span-2 border-pink-500 focus:ring-pink-500" />
+                    <Input name="t-lastname" defaultValue={editingNameParts.lastName} required className="col-span-2 border-pink-500 focus:ring-pink-500" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 items-center">
                     <label className="text-sm font-medium text-slate-700 text-right pr-2">นามสกุล (EN)</label>

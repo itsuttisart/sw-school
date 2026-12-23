@@ -18,6 +18,7 @@ import { AdminRoleManagement } from './admin/RoleManagement';
 import { useSchoolData } from '@/lib/useSchoolData';
 import { Building2, Database, School, ShieldCheck, Settings } from 'lucide-react';
 
+const SCHOOL_DAYS = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์', 'อาทิตย์'];
 
 export function AdminSettings() {
   const [activeTab, setActiveTab] = useState('school_info');
@@ -30,8 +31,19 @@ export function AdminSettings() {
   const [classrooms, setClassrooms] = useState([{ id: 1, level: 'ม.1', room: '1/1' }, { id: 2, level: 'ม.1', room: '1/2' }]);
   const [workingDays, setWorkingDays] = useState(['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์']);
   const [leaveApprovers, setLeaveApprovers] = useState({ leaveEndorserId: '', leaveApproverId: '' });
+  const [leaveEndorserSearch, setLeaveEndorserSearch] = useState('');
+  const [leaveApproverSearch, setLeaveApproverSearch] = useState('');
   const { users } = useSchoolData();
   const staffAccounts = users.filter(user => user.role === 'teacher' || user.role === 'admin');
+  const filterStaffAccounts = (query: string, selectedId: string) => {
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+    return staffAccounts.filter(account => account.id === selectedId || !normalizedQuery || [
+      account.name,
+      account.teacherId,
+      account.position,
+      account.department
+    ].some(value => String(value || '').toLocaleLowerCase().includes(normalizedQuery)));
+  };
 
   const persistAdminSettings = async (overrides: Record<string, unknown> = {}) => {
     const saved = await saveAdminSettings({
@@ -469,16 +481,34 @@ export function AdminSettings() {
               <h2 className="text-xl font-bold text-slate-800">กำหนดผู้พิจารณาการลาครู</h2>
               <p className="mt-1 text-sm text-slate-500">หัวหน้าฝ่ายบุคลากรเห็นชอบก่อน แล้วผู้อำนวยการจึงอนุมัติขั้นสุดท้าย</p>
             </div>
-            <label className="block text-sm font-semibold text-slate-700">ผู้เห็นชอบ (หัวหน้าฝ่ายบุคลากร)
-              <select value={leaveApprovers.leaveEndorserId} onChange={event => setLeaveApprovers(current => ({ ...current, leaveEndorserId: event.target.value }))} className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3">
-                <option value="">เลือกบัญชีผู้เห็นชอบ</option>{staffAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.position || account.role}</option>)}
+            <div>
+              <label htmlFor="leave-endorser-search" className="block text-sm font-semibold text-slate-700">ผู้เห็นชอบ (หัวหน้าฝ่ายบุคลากร)</label>
+              <Input
+                id="leave-endorser-search"
+                type="search"
+                value={leaveEndorserSearch}
+                onChange={event => setLeaveEndorserSearch(event.target.value)}
+                placeholder="ค้นหาชื่อหรือรหัสบุคลากร"
+                className="mt-1"
+              />
+              <select aria-label="เลือกบัญชีผู้เห็นชอบ" value={leaveApprovers.leaveEndorserId} onChange={event => { setLeaveApprovers(current => ({ ...current, leaveEndorserId: event.target.value })); setLeaveEndorserSearch(''); }} className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3">
+                <option value="">เลือกบัญชีผู้เห็นชอบ</option>{filterStaffAccounts(leaveEndorserSearch, leaveApprovers.leaveEndorserId).map(account => <option key={account.id} value={account.id}>{account.name} · {account.position || account.role}</option>)}
               </select>
-            </label>
-            <label className="block text-sm font-semibold text-slate-700">ผู้อนุมัติ (ผู้อำนวยการ)
-              <select value={leaveApprovers.leaveApproverId} onChange={event => setLeaveApprovers(current => ({ ...current, leaveApproverId: event.target.value }))} className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3">
-                <option value="">เลือกบัญชีผู้อนุมัติ</option>{staffAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.position || account.role}</option>)}
+            </div>
+            <div>
+              <label htmlFor="leave-approver-search" className="block text-sm font-semibold text-slate-700">ผู้อนุมัติ (ผู้อำนวยการ)</label>
+              <Input
+                id="leave-approver-search"
+                type="search"
+                value={leaveApproverSearch}
+                onChange={event => setLeaveApproverSearch(event.target.value)}
+                placeholder="ค้นหาชื่อหรือรหัสบุคลากร"
+                className="mt-1"
+              />
+              <select aria-label="เลือกบัญชีผู้อนุมัติ" value={leaveApprovers.leaveApproverId} onChange={event => { setLeaveApprovers(current => ({ ...current, leaveApproverId: event.target.value })); setLeaveApproverSearch(''); }} className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3">
+                <option value="">เลือกบัญชีผู้อนุมัติ</option>{filterStaffAccounts(leaveApproverSearch, leaveApprovers.leaveApproverId).map(account => <option key={account.id} value={account.id}>{account.name} · {account.position || account.role}</option>)}
               </select>
-            </label>
+            </div>
             <Button type="button" onClick={() => void saveLeaveApprovers()}><Save size={16} className="mr-2" />บันทึกผู้พิจารณา</Button>
           </div>
         )}
@@ -490,9 +520,9 @@ export function AdminSettings() {
               <p className="mt-1 text-sm text-slate-500">วันที่เลือกจะแสดงในตารางเรียนและตารางสอน</p>
             </div>
             <div className="flex flex-wrap gap-3">
-              {['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'].map(day => (
+              {SCHOOL_DAYS.map(day => (
                 <label key={day} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold">
-                  <input type="checkbox" checked={workingDays.includes(day)} onChange={event => setWorkingDays(current => event.target.checked ? [...current, day] : current.filter(item => item !== day))} />
+                  <input type="checkbox" checked={workingDays.includes(day)} onChange={event => setWorkingDays(current => SCHOOL_DAYS.filter(candidate => candidate === day ? event.target.checked : current.includes(candidate)))} />
                   {day}
                 </label>
               ))}

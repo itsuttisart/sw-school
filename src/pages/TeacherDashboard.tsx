@@ -15,7 +15,7 @@ export function TeacherDashboard({ user }: { user: User }) {
   const [schedules, setSchedules] = useState<Array<{ id: string; day: string; period: number; className: string; subject: string; teacher: string }>>([]);
   useEffect(() => { loadSchedules().then(setSchedules).catch(() => undefined); }, []);
   const todayName = new Intl.DateTimeFormat('th-TH', { weekday: 'long' }).format(new Date());
-  const dayMap: Record<string, string> = { 'วันจันทร์': 'จันทร์', 'วันอังคาร': 'อังคาร', 'วันพุธ': 'พุธ', 'วันพฤหัสบดี': 'พฤหัสบดี', 'วันศุกร์': 'ศุกร์' };
+  const dayMap: Record<string, string> = { 'วันจันทร์': 'จันทร์', 'วันอังคาร': 'อังคาร', 'วันพุธ': 'พุธ', 'วันพฤหัสบดี': 'พฤหัสบดี', 'วันศุกร์': 'ศุกร์', 'วันเสาร์': 'เสาร์', 'วันอาทิตย์': 'อาทิตย์' };
   const todaysSchedule = schedules.filter(item => item.day === dayMap[todayName] && (item.teacher.includes(user.name) || item.className === user.advisoryClass));
   return (
     <div className="grid grid-cols-1 md:grid-cols-12 gap-4 h-full md:grid-rows-6">
