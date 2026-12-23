@@ -104,6 +104,39 @@ create trigger profiles_prevent_custom_role_escalation
   before update on public.profiles
   for each row execute function public.prevent_profile_custom_role_escalation();
 
+create table if not exists public.student_course_registrations (
+  id uuid primary key default gen_random_uuid(),
+  student_id uuid not null references public.profiles(id) on delete cascade,
+  subject_id uuid not null references public.subjects(id) on delete cascade,
+  class_name text not null,
+  enrollment_type text not null check (enrollment_type in ('general', 'religion')),
+  term_label text not null,
+  registered_at timestamptz not null default now(),
+  unique (student_id, subject_id, term_label)
+);
+
+drop policy if exists "course_registrations_admin_create" on public.student_course_registrations;
+drop policy if exists "course_registrations_admin_update" on public.student_course_registrations;
+drop policy if exists "course_registrations_admin_delete" on public.student_course_registrations;
+drop policy if exists "subjects_create" on public.subjects;
+drop policy if exists "subjects_update" on public.subjects;
+drop policy if exists "subjects_delete" on public.subjects;
+drop policy if exists "taught_subjects_create" on public.taught_subjects;
+drop policy if exists "taught_subjects_update" on public.taught_subjects;
+drop policy if exists "taught_subjects_delete" on public.taught_subjects;
+drop policy if exists "learning_plans_create" on public.class_learning_plans;
+drop policy if exists "learning_plans_update" on public.class_learning_plans;
+drop policy if exists "learning_plans_delete" on public.class_learning_plans;
+drop policy if exists "schedules_create" on public.class_schedules;
+drop policy if exists "schedules_update" on public.class_schedules;
+drop policy if exists "schedules_delete" on public.class_schedules;
+drop policy if exists "announcements_create" on public.announcements;
+drop policy if exists "announcements_update" on public.announcements;
+drop policy if exists "announcements_delete" on public.announcements;
+drop policy if exists "leave_requests_read_related" on public.leave_requests;
+drop policy if exists "leave_requests_create_self" on public.leave_requests;
+drop policy if exists "leave_requests_admin_review" on public.leave_requests;
+
 drop function if exists public.has_menu_action(text, text);
 drop function if exists public.allowed_menu_items();
 
@@ -188,17 +221,6 @@ alter table public.leave_requests
   add column if not exists endorsed_by uuid references public.profiles(id) on delete set null,
   add column if not exists approved_by uuid references public.profiles(id) on delete set null,
   add column if not exists approval_note text not null default '';
-
-create table if not exists public.student_course_registrations (
-  id uuid primary key default gen_random_uuid(),
-  student_id uuid not null references public.profiles(id) on delete cascade,
-  subject_id uuid not null references public.subjects(id) on delete cascade,
-  class_name text not null,
-  enrollment_type text not null check (enrollment_type in ('general', 'religion')),
-  term_label text not null,
-  registered_at timestamptz not null default now(),
-  unique (student_id, subject_id, term_label)
-);
 
 create or replace function public.prevent_profile_role_escalation()
 returns trigger
