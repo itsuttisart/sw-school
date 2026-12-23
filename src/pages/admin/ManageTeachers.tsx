@@ -149,12 +149,34 @@ export function AdminManageTeachers() {
       if (!result.isConfirmed) return;
       const file = result.value as File;
       let rows: Record<string, unknown>[] = [];
-      if (/\.xlsx$/i.test(file.name)) {
-        const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { range: 1, defval: '' });
-      } else {
-        rows = csvRowsToObjects(await file.text()) as unknown as Record<string, unknown>[];
+      try {
+        if (/\.(xlsx|xls)$/i.test(file.name)) {
+          const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+          const firstSheetName = workbook.SheetNames[0];
+          const sheet = firstSheetName ? workbook.Sheets[firstSheetName] : undefined;
+          if (!sheet) throw new Error('ไม่พบแผ่นงานในไฟล์ Excel');
+
+          const sheetRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
+          const normalizeHeader = (value: unknown) => String(value ?? '').replace(/[*()]/g, '').replace(/\s+/g, '').toLowerCase();
+          const requiredHeaders = ['ชื่อ', 'นามสกุล', 'เบอร์โทรศัพท์มือถือ'].map(normalizeHeader);
+          const headerRowIndex = sheetRows.slice(0, 10).findIndex(row => {
+            const headers = row.map(normalizeHeader);
+            return requiredHeaders.every(header => headers.includes(header));
+          });
+          if (headerRowIndex < 0) {
+            throw new Error('ไม่พบหัวตารางที่ต้องมี: ชื่อ, นามสกุล และ เบอร์โทรศัพท์มือถือ');
+          }
+
+          rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { range: headerRowIndex, defval: '' });
+        } else if (/\.csv$/i.test(file.name)) {
+          rows = csvRowsToObjects(await file.text()) as unknown as Record<string, unknown>[];
+        } else {
+          throw new Error('รองรับเฉพาะไฟล์ .xlsx, .xls หรือ .csv');
+        }
+        if (rows.length === 0) throw new Error('ไม่พบข้อมูลใต้แถวหัวตาราง');
+      } catch (error) {
+        Swal.fire('อ่านไฟล์ไม่สำเร็จ', error instanceof Error ? error.message : 'กรุณาตรวจสอบไฟล์แล้วลองใหม่', 'error');
+        return;
       }
 
       const passwordResult = await Swal.fire({
@@ -182,7 +204,9 @@ export function AdminManageTeachers() {
       };
 
       let success = 0;
-      let failed = 0;
+      let incompleteData = 0;
+      let failedToCreate = 0;
+      let firstCreateError = '';
       for (const row of rows) {
         const prefix = get(row, 'คำนำหน้าชื่อ');
         const firstName = get(row, 'ชื่อ');
@@ -190,7 +214,7 @@ export function AdminManageTeachers() {
         const phone = get(row, 'เบอร์โทรศัพท์มือถือ');
         const position = get(row, 'ตำแหน่ง');
         const name = `${prefix ? `${prefix} ` : ''}${firstName} ${lastName}`.trim();
-        if (!phone || !firstName || !lastName) { failed += 1; continue; }
+        if (!phone || !firstName || !lastName) { incompleteData += 1; continue; }
         try {
           const teacherId = get(row, 'รหัสอ้างอิง');
           const user: Parameters<typeof createManagedProfile>[0] & Record<string, unknown> = {
@@ -204,10 +228,30 @@ export function AdminManageTeachers() {
             status: get(row, 'สถานะ') || 'ปฏิบัติงานปกติ', advisoryClass: 'ไม่มี'
           };
           const id = await createManagedProfile(user, phone, String(passwordResult.value));
-          if (id) { saveSchoolUser({ ...user, id }); success += 1; }
-        } catch { failed += 1; }
+          if (!id) {
+            failedToCreate += 1;
+            firstCreateError ||= 'ระบบไม่สามารถสร้างบัญชีได้ กรุณาตรวจสอบการเชื่อมต่อ Supabase';
+            continue;
+          }
+          saveSchoolUser({ ...user, id });
+          success += 1;
+        } catch (error) {
+          failedToCreate += 1;
+          if (!firstCreateError) firstCreateError = error instanceof Error ? error.message : 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ';
+        }
       }
-      Swal.fire('นำเข้าข้อมูลครู', `สำเร็จ ${success} รายการ · ไม่สำเร็จ ${failed} รายการ`, failed ? 'warning' : 'success');
+      const failed = incompleteData + failedToCreate;
+      const summary = [
+        `สำเร็จ ${success} รายการ`,
+        `ไม่สำเร็จ ${failed} รายการ`,
+        ...(incompleteData ? [`ข้อมูลไม่ครบ (ชื่อ/นามสกุล/เบอร์โทรศัพท์มือถือ): ${incompleteData} รายการ`] : []),
+        ...(failedToCreate ? [`สร้างบัญชีไม่สำเร็จ: ${failedToCreate} รายการ`, `รายละเอียด: ${firstCreateError}`] : [])
+      ];
+      Swal.fire({
+        title: 'นำเข้าข้อมูลครู',
+        text: summary.join('\n'),
+        icon: failed ? 'warning' : 'success'
+      });
     });
   };
 
