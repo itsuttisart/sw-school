@@ -23,3 +23,24 @@ html, body {
   height: 100vh;
   height: 100dvh;
 }
+
+/* ปุ่ม PIN กระพริบแสงเขียว 2 ครั้งเมื่อกด (อยากได้ 3 ครั้ง: เปลี่ยนเลข 2 เป็น 3, 0.25s คือเวลาต่อครั้ง) */
+.pin-key-flash {
+  position: absolute;
+  inset: -1px;
+  border-radius: 9999px;
+  border: 1px solid #c8f04b;
+  background: #e2fa90;
+  box-shadow: 0 0 14px 2px rgba(200, 240, 75, 0.7);
+  opacity: 0;
+  pointer-events: none;
+  animation: pin-key-flash 0.25s ease-in-out 2;
+}
+
+@keyframes pin-key-flash {
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pin-key-flash { animation: pin-key-flash 0.5s ease-in-out 1; }
+}
