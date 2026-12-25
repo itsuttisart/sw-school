@@ -1,6 +1,5 @@
-import { FormEvent, useEffect, useState } from 'react';
-import { Delete, LockKeyhole, ShieldCheck } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
+import { useEffect, useState } from 'react';
+import { LockKeyhole, ShieldCheck } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { User } from '@/lib/types';
 import { setUserPin, verifyUserPin } from '@/lib/authStore';
@@ -12,6 +11,11 @@ type PinAccessProps = {
   onCancel: () => void;
 };
 
+// เวลารอให้ปุ่มกระพริบครบก่อนตรวจ PIN (ต้องไม่น้อยกว่าเวลาของ .pin-key-flash ใน index.css)
+const FLASH_MS = 500;
+
+const KEY_CLASS = 'relative flex h-16 w-16 touch-manipulation select-none items-center justify-center rounded-full border border-slate-300 bg-slate-50 text-xl font-semibold text-slate-900 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50 motion-reduce:transition-none';
+
 export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
   const [activeField, setActiveField] = useState<'pin' | 'confirmation'>('pin');
   const [pin, setPin] = useState('');
@@ -20,6 +24,9 @@ export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
   const [attempts, setAttempts] = useState(0);
   const [lockedUntil, setLockedUntil] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // count เปลี่ยนทุกครั้งที่กด เพื่อให้กดปุ่มเดิมซ้ำแล้วกระพริบใหม่
+  const [flash, setFlash] = useState({ key: '', count: 0 });
+  const isLocked = Date.now() < lockedUntil;
 
   useEffect(() => {
     if (!lockedUntil) return;
@@ -32,8 +39,13 @@ export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
     return () => window.clearInterval(timer);
   }, [lockedUntil]);
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const resetEntry = () => {
+    setPin('');
+    setConfirmation('');
+    setActiveField('pin');
+  };
+
+  const submitPin = async () => {
     if (isSubmitting || (mode === 'unlock' && Date.now() < lockedUntil)) return;
 
     if (!/^\d{6}$/.test(pin)) {
@@ -42,10 +54,12 @@ export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
     }
     if (mode === 'setup' && (/^(\d)\1{5}$/.test(pin) || ['123456', '654321', '112233', '121212'].includes(pin))) {
       setError('PIN นี้คาดเดาง่ายเกินไป กรุณาเลือกชุดตัวเลขอื่น');
+      resetEntry();
       return;
     }
     if (mode === 'setup' && pin !== confirmation) {
-      setError('PIN ทั้งสองช่องไม่ตรงกัน');
+      setError('PIN ทั้งสองช่องไม่ตรงกัน กรุณากรอกใหม่');
+      resetEntry();
       return;
     }
 
@@ -69,11 +83,25 @@ export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
         }
       }
     } catch {
-      setError('บันทึก PIN ไม่สำเร็จ กรุณาลองใหม่');
+      setError(mode === 'setup' ? 'บันทึก PIN ไม่สำเร็จ กรุณาลองใหม่' : 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่');
+      resetEntry();
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  // กรอกครบแล้วตรวจสอบและเข้าสู่ระบบอัตโนมัติ
+  useEffect(() => {
+    if (pin.length !== 6 || (mode === 'setup' && confirmation.length !== 6)) return;
+    const timer = window.setTimeout(submitPin, FLASH_MS);
+    return () => window.clearTimeout(timer);
+  }, [pin, confirmation]);
+
+  const pressKey = (key: string) => setFlash(current => ({ key, count: current.count + 1 }));
+
+  const flashLayer = (key: string) => flash.key === key && (
+    <span key={flash.count} aria-hidden="true" className="pin-key-flash" />
+  );
 
   const updateDigits = (value: string, setter: (digits: string) => void) => {
     setter(value.replace(/\D/g, '').slice(0, 6));
@@ -81,6 +109,8 @@ export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
   };
 
   const addDigit = (digit: string) => {
+    if (isSubmitting) return;
+    pressKey(digit);
     setError('');
     if (activeField === 'confirmation' && mode === 'setup') {
       if (confirmation.length < 6) setConfirmation(current => current + digit);
@@ -94,6 +124,8 @@ export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
   };
 
   const deleteDigit = () => {
+    if (isSubmitting) return;
+    pressKey('delete');
     setError('');
     if (activeField === 'confirmation' && mode === 'setup') {
       setConfirmation(current => current.slice(0, -1));
@@ -111,7 +143,7 @@ export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
         <h1 className="text-xl font-bold">{mode === 'setup' ? 'ตั้ง PIN สำหรับเข้าใช้งานครั้งถัดไป' : 'ปลดล็อก SW-SCHOOL'}</h1>
         <p className="mt-2 text-sm text-slate-500">{user.name} · {user.role}</p>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <div className="mt-6 space-y-4">
           <div>
             <label htmlFor="pin" className="mb-2 block text-sm font-semibold text-slate-700">
               {mode === 'setup' ? 'PIN 6 หลัก' : 'กรอก PIN 6 หลัก'}
@@ -153,46 +185,40 @@ export function PinAccess({ user, mode, onSuccess, onCancel }: PinAccessProps) {
             </div>
           )}
 
-          <div className="mx-auto grid max-w-xs grid-cols-3 gap-2" aria-label="แป้นตัวเลข PIN">
-            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(digit => (
+          <div className="mx-auto grid w-fit grid-cols-3 gap-5" role="group" aria-label="แป้นตัวเลข PIN">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0'].map(digit => digit ? (
               <button
                 key={digit}
                 type="button"
                 aria-label={`เลข ${digit}`}
                 onClick={() => addDigit(digit)}
-                disabled={isSubmitting || (mode === 'unlock' && Date.now() < lockedUntil)}
-                className="h-12 w-12 rounded-full border border-slate-200 bg-slate-50 text-lg font-semibold text-slate-800 shadow-sm transition-all duration-150 hover:scale-105 hover:bg-emerald-50 active:scale-90 active:bg-emerald-100 disabled:opacity-50 motion-reduce:transition-none"
+                disabled={isLocked}
+                className={KEY_CLASS}
               >
-                {digit}
+                {flashLayer(digit)}
+                <span className="relative">{digit}</span>
               </button>
+            ) : (
+              <span key="blank" aria-hidden="true" />
             ))}
-            <span aria-hidden="true" />
-            <button
-              type="button"
-              aria-label="เลข 0"
-              onClick={() => addDigit('0')}
-              disabled={isSubmitting || (mode === 'unlock' && Date.now() < lockedUntil)}
-              className="h-12 w-12 rounded-full border border-slate-200 bg-slate-50 text-lg font-semibold text-slate-800 shadow-sm transition-all duration-150 hover:scale-105 hover:bg-emerald-50 active:scale-90 active:bg-emerald-100 disabled:opacity-50 motion-reduce:transition-none"
-            >
-              0
-            </button>
             <button
               type="button"
               aria-label="ลบตัวเลขล่าสุด"
               onClick={deleteDigit}
-              disabled={isSubmitting}
-              className="flex h-12 w-12 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-600 shadow-sm transition-all duration-150 hover:scale-105 hover:bg-rose-50 hover:text-rose-600 active:scale-90 active:bg-rose-100 disabled:opacity-50 motion-reduce:transition-none"
+              className={`${KEY_CLASS} !border-transparent !bg-transparent`}
             >
-              <Delete size={20} />
+              {flashLayer('delete')}
+              <svg aria-hidden="true" viewBox="0 0 24 18" className="relative h-6 w-8">
+                <path d="M7.5 0H21a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H7.5L0 9z" fill="#6b7488" />
+                <path d="m11 5 8 8m0-8-8 8" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
+              </svg>
             </button>
           </div>
 
           {error && <p role="alert" className="text-sm font-medium text-rose-600">{error}</p>}
 
-          <Button type="submit" disabled={isSubmitting || (mode === 'unlock' && Date.now() < lockedUntil)} className="h-12 w-full">
-            {isSubmitting ? 'กำลังตรวจสอบ...' : mode === 'setup' ? 'บันทึก PIN' : 'ปลดล็อก'}
-          </Button>
-        </form>
+          <p role="status" className="min-h-5 text-center text-sm text-slate-500">{isSubmitting ? 'กำลังตรวจสอบ...' : ''}</p>
+        </div>
 
         <button type="button" onClick={onCancel} className="mt-4 w-full py-2 text-sm font-semibold text-slate-500 hover:text-slate-800">
           {mode === 'setup' ? 'ยกเลิกและกลับไปเข้าสู่ระบบ' : 'ออกจากบัญชีนี้'}
